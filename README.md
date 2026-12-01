@@ -1,5 +1,7 @@
 # Investing Hub
 
+**[Live web demo](https://investinghub.gorkemertas.com)** · AWS EC2 · HTTPS · Guest mode
+
 Local-first cryptocurrency research, market charts and simulated portfolios, with
 React web, Expo mobile and one TypeScript API. Prices are in **USDT**.
 
@@ -16,7 +18,7 @@ All model outputs are experimental and may perform worse than a simple baseline.
 
 **Measured research scope:** 4,204,800 historical one-minute candles, 768 registered direction/volatility experiments, and 24 coin/horizon combinations. MAE-first volatility selection changed 18 of 24 selected models and reduced recorded pairwise development MAE by 3.88% on average versus the previous QLIKE-first policy. This is a **development-data comparison**, not independent evidence of future accuracy or a trading advantage. Seven of eight selected 1m volatility models still trail the original baseline on MAE. See [before/after evidence](ml/reports/selection-quality/COMPARISON.md) and [limitations](docs/SELECTION_QUALITY.md).
 
-**Availability:** the former Railway deployment has been removed. There is **no public live demo**; use the Windows local startup below. No trained weights or historical raw datasets are committed to Git, so a fresh clone may show unavailable ML forecasts until the original ignored artifacts are restored. Guest market/portfolio features can be demonstrated with `.\dev.ps1 -NoML`.
+**Availability:** the [public web demo](https://investinghub.gorkemertas.com) runs on AWS EC2 in Stockholm (eu-north-1). It supports guest portfolios and experimental forecasts; mobile and authenticated accounts are not deployed as part of this demo. The former Railway deployment has been removed. For local development, use the Windows startup below. No trained weights or historical raw datasets are committed to Git, so a fresh clone may show unavailable ML forecasts until the original ignored artifacts are restored. Guest market/portfolio features can be demonstrated with `.\dev.ps1 -NoML`.
 
 ## Windows quick start
 
@@ -43,9 +45,18 @@ retain their existing separate configuration.
 [Türkçe ML özeti ve gerçek model sonuçları](docs/ML_YEREL.md) ·
 [Local verification](docs/LOCAL_VERIFICATION.md)
 
-For an optional public portfolio demo, see the [AWS EC2 deployment guide](docs/AWS_DEPLOYMENT.md).
-It uses Docker Compose and the existing selected local artifacts without training
-on EC2. Preparing the configuration does not deploy a public demo.
+## Live deployment
+
+The public web demo runs on an Ubuntu EC2 t3.small instance using Docker Compose:
+
+- Caddy serves the React frontend, terminates HTTPS and proxies API requests.
+- The Express API serves market data and completed forecast snapshots.
+- A Python ML worker runs scheduled daily and minute-level inference using the selected model artifacts and Binance market data, without training on EC2.
+- Guest portfolios remain in browser storage; no MongoDB service is required for the demo.
+
+Initial deployment checks confirmed healthy containers, HTTPS API access and a successful minute forecast cycle. These checks establish operational availability, not future predictive accuracy or long-term reliability.
+
+See the [AWS EC2 deployment guide](docs/AWS_DEPLOYMENT.md) for setup and artifact transfer.
 
 ## Models and preserved features
 
@@ -83,4 +94,4 @@ npm run test:browser
 See [architecture](docs/ARCHITECTURE.md), [API compatibility](docs/API_COMPATIBILITY.md),
 [security](docs/SECURITY.md) and [mobile setup](mobileapp/README.md). The Railway
 service has been removed; retained [hosting files](docs/RAILWAY.md) are legacy
-reference and isolated test infrastructure. No external deployment is performed.
+reference and isolated test infrastructure. The public web demo uses the separate AWS EC2 deployment configuration.
