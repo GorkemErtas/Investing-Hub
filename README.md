@@ -43,6 +43,10 @@ retain their existing separate configuration.
 [Türkçe ML özeti ve gerçek model sonuçları](docs/ML_YEREL.md) ·
 [Local verification](docs/LOCAL_VERIFICATION.md)
 
+For an optional public portfolio demo, see the [AWS EC2 deployment guide](docs/AWS_DEPLOYMENT.md).
+It uses Docker Compose and the existing selected local artifacts without training
+on EC2. Preparing the configuration does not deploy a public demo.
+
 ## Models and preserved features
 
 Local experimental selection minimizes development log loss for direction,
