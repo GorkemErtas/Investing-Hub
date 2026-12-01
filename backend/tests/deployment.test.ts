@@ -13,6 +13,31 @@ afterEach(async () => {
 });
 
 describe("single-service deployment", () => {
+  it("permits explicit HTTP IPv4 guest testing while keeping production HTTPS mandatory", () => {
+    const config = {
+      NODE_ENV: "production",
+      CORS_ORIGINS: "http://203.0.113.10",
+    };
+    expect(() => parseConfig(config)).toThrow("HTTPS");
+    expect(
+      parseConfig({ ...config, ALLOW_HTTP_IP_DEMO: "true" }).origins,
+    ).toEqual(["http://203.0.113.10"]);
+    expect(() =>
+      parseConfig({
+        ...config,
+        ALLOW_HTTP_IP_DEMO: "true",
+        CORS_ORIGINS: "http://demo.example.com",
+      }),
+    ).toThrow("HTTPS");
+    expect(() =>
+      parseConfig({
+        ...config,
+        ALLOW_HTTP_IP_DEMO: "true",
+        MONGO_URI: "mongodb://localhost/demo",
+        JWT_SECRET: "a".repeat(64),
+      }),
+    ).toThrow("accounts to be disabled");
+  });
   it("serves SPA routes and hashed assets without hiding API or asset errors", async () => {
     const directory = await mkdtemp(join(tmpdir(), "investing-hub-web-"));
     directories.push(directory);
@@ -60,37 +85,40 @@ describe("single-service deployment", () => {
     expect((await request(app).post("/portfolio")).status).toBe(404);
   });
 
-  it("uses the edge's X-Real-IP and ignores spoofed forwarding chains", async () => {
-    const app = createApp(
-      parseConfig({ NODE_ENV: "test", TRUST_RAILWAY_PROXY: "true" }),
-    );
-    for (let index = 0; index < 120; index++) {
+  it.each(["TRUST_RAILWAY_PROXY", "TRUST_EDGE_PROXY"])(
+    "uses %s edge identity and ignores spoofed forwarding chains",
+    async (setting) => {
+      const app = createApp(
+        parseConfig({ NODE_ENV: "test", [setting]: "true" }),
+      );
+      for (let index = 0; index < 120; index++) {
+        expect(
+          (
+            await request(app)
+              .get("/api/capabilities")
+              .set("X-Real-IP", "192.0.2.1")
+              .set("X-Forwarded-For", `198.51.100.${index}`)
+          ).status,
+        ).toBe(200);
+      }
       expect(
         (
           await request(app)
             .get("/api/capabilities")
             .set("X-Real-IP", "192.0.2.1")
-            .set("X-Forwarded-For", `198.51.100.${index}`)
+        ).status,
+      ).toBe(429);
+      expect(
+        (
+          await request(app)
+            .get("/api/capabilities")
+            .set("X-Real-IP", "192.0.2.2")
         ).status,
       ).toBe(200);
-    }
-    expect(
-      (
-        await request(app)
-          .get("/api/capabilities")
-          .set("X-Real-IP", "192.0.2.1")
-      ).status,
-    ).toBe(429);
-    expect(
-      (
-        await request(app)
-          .get("/api/capabilities")
-          .set("X-Real-IP", "192.0.2.2")
-      ).status,
-    ).toBe(200);
-    expect(
-      (await request(app).get("/api/health").set("X-Real-IP", "192.0.2.1"))
-        .status,
-    ).toBe(200);
-  });
+      expect(
+        (await request(app).get("/api/health").set("X-Real-IP", "192.0.2.1"))
+          .status,
+      ).toBe(200);
+    },
+  );
 });

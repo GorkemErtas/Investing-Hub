@@ -35,7 +35,7 @@ export function createApp(
 ) {
   const app = express();
   app.disable("x-powered-by");
-  // Keep Express trust-proxy disabled. Railway overwrites X-Real-IP at its edge;
+  // Keep Express trust-proxy disabled. The configured edge overwrites X-Real-IP;
   // arbitrary client X-Forwarded-For chains must never select the limiter key.
   app.use(
     helmet({
@@ -80,7 +80,10 @@ export function createApp(
       limit: 120,
       standardHeaders: "draft-8",
       legacyHeaders: false,
-      ...limiterIdentity(config.TRUST_RAILWAY_PROXY === "true"),
+      ...limiterIdentity(
+        config.TRUST_EDGE_PROXY === "true" ||
+          config.TRUST_RAILWAY_PROXY === "true",
+      ),
       message: {
         error: {
           code: "RATE_LIMITED",
@@ -139,7 +142,8 @@ export function createApp(
   if (mobile) {
     const router = createMobileRouter(
       mobile,
-      config.TRUST_RAILWAY_PROXY === "true",
+      config.TRUST_EDGE_PROXY === "true" ||
+        config.TRUST_RAILWAY_PROXY === "true",
     );
     app.use("/api", (req, res, next) => {
       if (/^\/(auth|me|portfolios)(\/|$)/.test(req.path))
