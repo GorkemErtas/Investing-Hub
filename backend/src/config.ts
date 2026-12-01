@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { fileURLToPath } from "node:url";
+import { isIP } from "node:net";
 
 const optionalText = z.preprocess(
   (value) => (value === "" ? undefined : value),
@@ -17,6 +18,10 @@ const schema = z.object({
     .default("http://localhost:3000,http://127.0.0.1:3000"),
   // Enable only with Railway's edge as the sole public ingress.
   TRUST_RAILWAY_PROXY: z.enum(["true", "false"]).default("false"),
+  // Only with a private API behind a proxy that overwrites X-Real-IP.
+  TRUST_EDGE_PROXY: z.enum(["true", "false"]).default("false"),
+  // Temporary guest-only EC2 IPv4 testing; never permits account credentials over HTTP.
+  ALLOW_HTTP_IP_DEMO: z.enum(["true", "false"]).default("false"),
   WEB_DIST_PATH: optionalText,
   MARKET_TIMEOUT_MS: z.coerce.number().int().min(100).max(10000).default(5000),
   MARKET_CACHE_SECONDS: z.coerce.number().int().min(15).max(300).default(30),
@@ -74,6 +79,8 @@ const schema = z.object({
 });
 export function parseConfig(env: NodeJS.ProcessEnv) {
   const c = schema.parse(env);
+  if (c.ALLOW_HTTP_IP_DEMO === "true" && c.MONGO_URI)
+    throw new Error("HTTP IP demo mode requires accounts to be disabled.");
   if (
     c.MONGO_URI &&
     (!/^mongodb(?:\+srv)?:\/\//.test(c.MONGO_URI) ||
@@ -118,7 +125,8 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
     if (
       c.NODE_ENV === "production" &&
       url.protocol !== "https:" &&
-      !["localhost", "127.0.0.1"].includes(url.hostname)
+      !["localhost", "127.0.0.1"].includes(url.hostname) &&
+      !(c.ALLOW_HTTP_IP_DEMO === "true" && isIP(url.hostname) === 4)
     )
       throw new Error("Public production origins must use HTTPS.");
   }

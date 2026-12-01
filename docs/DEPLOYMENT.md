@@ -1,5 +1,9 @@
 # Local development and deployment
 
+For an operator-run public web demo on EC2 with pretrained ML, use
+[AWS deployment](AWS_DEPLOYMENT.md). It has a separate Compose configuration;
+the existing local workflow below is unchanged.
+
 The supported workflow is now [local Windows execution](LOCAL_WINDOWS.md), without
 Railway or Docker. The former [Railway guide](RAILWAY.md) is retained as legacy
 reference. Compose below remains an optional isolated guest-demo/test configuration.

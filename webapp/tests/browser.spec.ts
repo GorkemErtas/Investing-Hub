@@ -158,6 +158,28 @@ test('portfolio accounting, oversell protection, history replay and persistence'
   expect((await download).suggestedFilename()).toBe('investing-hub-demo-portfolio.json');
 });
 
+test('guest trades persist when secure-context randomUUID is unavailable', async ({ page }) => {
+  await fixtures(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(crypto, 'randomUUID', { value: undefined });
+  });
+  await page.goto('/portfolio');
+  expect(await page.evaluate(() => typeof crypto.randomUUID)).toBe('undefined');
+  await page.getByRole('button', { name: 'New portfolio', exact: true }).click();
+  await page.getByRole('button', { name: 'Add transaction', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Quantity', { exact: true }).fill('1');
+  await dialog.getByLabel('Price in USDT', { exact: true }).fill('100');
+  await dialog.getByLabel('Fee in USDT', { exact: true }).fill('0');
+  await dialog.getByLabel('Date & time (your local time)').fill('2024-01-01T12:00');
+  await dialog.getByRole('button', { name: 'Save simulated transaction' }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole('button', { name: /Remove Buy BTCUSDT/ })).toBeVisible();
+  await page.reload();
+  await page.locator('.portfolio-toolbar select').selectOption('1');
+  await expect(page.getByRole('button', { name: /Remove Buy BTCUSDT/ })).toBeVisible();
+});
+
 test('learning quiz and disabled forecast presentation', async ({ page }) => {
   await fixtures(page);
   await page.goto('/learn');

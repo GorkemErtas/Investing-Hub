@@ -25,7 +25,7 @@ export interface MobileModule {
 }
 export function createMobileRouter(
   { repo, auth, notifications }: MobileModule,
-  trustRailwayProxy = false,
+  trustEdgeProxy = false,
 ) {
   const router = Router();
   const portfolios = createPortfolioService(repo);
@@ -41,7 +41,7 @@ export function createMobileRouter(
     next();
   });
   const authLimit = rateLimit({
-    ...limiterIdentity(trustRailwayProxy),
+    ...limiterIdentity(trustEdgeProxy),
     windowMs: 15 * 60000,
     limit: 15,
     standardHeaders: "draft-8",

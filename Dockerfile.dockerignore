@@ -17,6 +17,10 @@
 **/.env
 **/.env.*
 **/service-account*.json
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
 **/__pycache__
 **/test-results
 **/playwright-report

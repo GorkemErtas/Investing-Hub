@@ -7,6 +7,7 @@ import type { Transaction } from '@investing-hub/shared/portfolio';
 import { decimalInput, decimalDisplay, localeValue } from '@investing-hub/shared/localization';
 import { ApiError } from '@investing-hub/shared/client';
 import { money } from '../lib/format';
+import { transactionId } from '../lib/transactionId';
 
 export function TransactionDialog({
   original,
@@ -44,7 +45,7 @@ export function TransactionDialog({
         throw new Error('portfolio.chooseAValidDateInThePast');
       setPending(true);
       await onSave({
-        id: original?.id ?? crypto.randomUUID(),
+        id: original?.id ?? transactionId(),
         symbol,
         side: data.get('side') as 'buy' | 'sell',
         quantity,

@@ -8,6 +8,11 @@ See [local operations](../docs/LOCAL_WINDOWS.md), [Türkçe ML summary](../docs/
 and [local selection metrics](reports/local-selection.json). The daily system below
 remains supported independently; Railway is legacy reference only.
 
+The optional [EC2 web demo](../docs/AWS_DEPLOYMENT.md) transfers these exact frozen
+local registries and the existing daily SQLite models. Its separate inference
+image excludes training/research entrypoints and installs Torch only if a selected daily
+LSTM requires it. It does not rerank or retrain models on EC2.
+
 Volatility now ranks development **MAE first, QLIKE second**. The preserved
 [QLIKE-first manifest](reports/local-selection-v1.json), current manifest and
 [24-pair comparison](reports/selection-quality/COMPARISON.md) distinguish experimental

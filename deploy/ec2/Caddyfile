@@ -1,0 +1,64 @@
+{
+	admin off
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 15s
+			write 30s
+			idle 60s
+		}
+		max_header_size 32KB
+	}
+}
+
+# HTTP uses http://PUBLIC_IPV4. A bare domain activates automatic HTTPS.
+{$SITE_ADDRESS} {
+	encode gzip
+	request_body {
+		max_size 32KB
+	}
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+	}
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy backend:5000 {
+			# Overwrite client-supplied identities. The backend has no host port.
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+	@private path */.*
+	handle @private {
+		respond 404
+	}
+	handle /assets/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+	handle {
+		root * /srv
+		header Cache-Control no-cache
+		# Preserve this order: reject missing file-like paths before SPA rewriting.
+		route {
+			@missingAsset {
+				path_regexp \.[a-zA-Z0-9]+$
+				not file {path}
+			}
+			respond @missingAsset 404
+			try_files {path} /index.html
+			file_server
+		}
+	}
+}
+
+# Private health listener: never published on the host and independent of TLS/DNS.
+http://:8081 {
+	bind 127.0.0.1
+	respond /health 200
+}
