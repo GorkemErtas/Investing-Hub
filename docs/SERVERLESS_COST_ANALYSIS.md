@@ -1,106 +1,77 @@
-# Serverless monthly cost analysis
+# AWS portfolio demo cost analysis
 
-Review dated 4 December 2026; USD before tax, 30 days, Stockholm, x86-64 on demand. The observed EC2 reference supplied by the owner is $0.50/day, approximately **$15/month**. It is not a capacity test or an audited bill.
+4 December 2026; USD before tax, 30-day months. Target: $0-2/month for an infrequently visited portfolio demo. **The recommended design projects approximately $0.01 / $0.04 / $0.35 per month for 10 / 100 / 1,000 visits**, assuming an active CloudFront Free subscription and pricing backend usage without free-tier allowances. These are reproducible estimates, not measured AWS bills. Production EC2 still costs approximately $15/month during migration; no savings have been realized.
 
-**Keep EC2 for now.** At the unchanged 2048 MiB default, measured-container projections do not establish gross paid-use savings. S3 + CloudFront is the strongest low-cost hosting candidate if unused allowances apply; Vercel Pro adds $20/month. Continuous fresh forecast availability, actual AWS durations, account eligibility and effective IAM remain release blockers. EC2 remains operational and billable throughout this review. Nothing was deployed or stopped.
+## Recommended operating model
 
-## Measurements and inference expense
+Publish verified historical snapshots manually. Run no inference on page views, no periodic inference worker and no scheduled refresh. Keep the API available on request for live Binance quotes/candles and existing guest functionality. Optional IAM-only Lambda refresh can be enabled later without exposing an anonymous refresh endpoint. The site remains enabled day and night; model outputs are explicitly historical rather than represented as continuously fresh.
 
-[Recorded evidence](serverless/measurements-2026-12-04.json) contains image/source hashes, all selected model IDs/checksums, numerical differences, measurements and price-list snapshots. Reproduce calculations with `python deploy/serverless/costs.py`. These are **projections from local Linux containers**, not actual Lambda/Fargate billing measurements.
+`python deploy/serverless/costs.py` reproduces the tables. `--legacy` reproduces the superseded continuous-worker/Vercel comparison, retained alongside the earlier measurements for auditability. The old 43,200 monthly inference calls, finite daily Fargate tasks and Vercel fees are absent from the new totals.
 
-Docker quotas were memory/1769 CPUs, following Lambda's proportional CPU allocation; 1769 MiB corresponds to one vCPU. This approximates CPU entitlement, not Lambda hardware, burst credits or startup. [AWS memory configuration](https://docs.aws.amazon.com/lambda/latest/dg/configuration-memory.html).
+## Resource and workload assumptions
 
-| Container memory | Frozen cold mean, 3 processes | Frozen warm mean / p95, 15 runs | Frozen peak RSS | Live cold, imports + handler | Live warm mean, 2 runs | Live process peak RSS | Projected minute compute/month |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1024 MiB | 5,124.582 ms | 1,604.168 / 1,885.094 ms | 203.770 MiB | 13,585.393 ms | 10,212.385 ms | 210.406 MiB | $7.38 |
-| 1536 MiB | 3,970.478 ms | 1,179.480 / 1,475.918 ms | 203.820 MiB | 12,385.183 ms | 9,791.644 ms | 212.180 MiB | $10.60 |
-| 2048 MiB | 3,552.458 ms | 1,031.333 / 1,165.595 ms | 203.750 MiB | 13,077.493 ms | 9,456.929 ms | 210.695 MiB | $13.67 |
-
-Each frozen profile has three cold and fifteen warm invocations. The live samples use public Binance from local Docker Desktop, with a local S3 surrogate: one cold and two warm invocations per size. They are small sequential samples under changing network conditions, not statistically established AWS percentiles. Cold includes numerical/SDK imports and the first handler, excludes fixture-verification preflight, Docker startup, Lambda platform init and actual S3 latency. RSS is Linux `ru_maxrss`, a cumulative process high-water mark, not per-invocation AWS Max Memory Used. The highest live RSS includes report verification after inference.
-
-Serial Binance retrieval originally measured 35,442.234 ms handler / 37,739.671 ms imports plus handler at 2048 MiB. Four bounded retrieval threads reduced this to 11,135.030 ms handler / 13,077.493 ms cold and 9,554.436 / 9,359.423 ms warm. Each optimized live cycle retained 16 requests, 1536 candles per symbol, 24 experimental price forecasts and 48 objective outputs. Original kernels, selected artifacts, closed-candle validation, 90-second safeguards and longest Retry-After backoff remain intact. These different live samples demonstrate local runtime improvement, not predictive accuracy improvement.
-
-Monthly compute uses 43,200 cycles and an **assumed 1% cold frequency**: `43200 × memory_GiB × (0.01 × cold_seconds + 0.99 × warm_mean_seconds) × $0.0000166667`. The 2048 MiB average is 9.493135 seconds. The benchmark's deliberately high cold proportion is not used as a production frequency. Frozen compute alone would misleadingly suggest $1.18 / $1.30 / $1.52 per month; live network time dominates.
-
-1024 MiB is a promising cheaper candidate, but the deployment default remains 2048 MiB until real Lambda and freshness validation. At 1024 MiB, option C would project $9.46 / $13.50 / $53.90 gross or $2.17 / $4.58 / $29.16 with fully unused allowances. These are alternatives, not an authorized or validated configuration change.
-
-The complete live daily pipeline in Linux took **14,344.515 ms handler / 15,806.131 ms process plus handler**, peak RSS **180.230 MiB**, 78 surrogate S3 GETs and four PUTs. The offline eight-model replay took 1,704.519 ms and is not a full daily-job timing. Budget **two billed minutes/task** for the table, explicitly allowing unmeasured Fargate startup, image pull and S3 operations. One/two/26 billed minutes cost $0.02965 / $0.05930 / $0.77090 per month including public IPv4. The configured 25-minute job deadline is retained; a single fast observation does not establish its worst case or justify splitting SQLite transactions into Lambda stages.
-
-## Rates and workload
-
-Public price-list snapshots are included in the evidence: Lambda/Logs/ECS 25 November, HTTP API 23 November, S3 29 November, ECR 3 December, CloudFront 19 October 2026. No account billing or promotional credits were queried.
-
-| Component | Rate used | Primary source |
+| Resource | Default | Optional refresh |
 | --- | --- | --- |
-| Lambda | $0.20/million requests; $0.0000166667/GB-second | [Stockholm price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSLambda/current/eu-north-1/index.json) |
-| API Gateway HTTP API | $1.06/million | [Stockholm price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonApiGateway/current/eu-north-1/index.json) |
-| S3 Standard | $0.023/GB-month; $0.005/1000 PUT; $0.0004/1000 GET | [Stockholm price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/eu-north-1/index.json) |
-| Scheduler | $1/million before allowance | [EventBridge pricing](https://aws.amazon.com/eventbridge/pricing/) |
-| CloudWatch Logs | $0.54/GB ingest; $0.028/GB-month storage | [Stockholm price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudWatch/current/eu-north-1/index.json) |
-| Finite Fargate task | $0.0445/vCPU-hour + $0.0049/GiB-hour; 1 vCPU/2 GiB | [Stockholm price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonECS/current/eu-north-1/index.json) |
-| Public IPv4 | $0.005/hour | [VPC pricing](https://aws.amazon.com/vpc/pricing/) |
-| API internet transfer | $0.09/GB budget before shared allowance | [API Gateway pricing](https://aws.amazon.com/api-gateway/pricing/) |
-| Private ECR | $0.10/GB-month | [Stockholm price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonECR/current/eu-north-1/index.json) |
-| CloudFront pay as you go, European viewers | $0.085/GB; $0.012/10,000 HTTPS; SPA function $0.10/million | [Global price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudFront/current/index.json), [pricing](https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/) |
-| Vercel Hobby / Pro | $0 if eligible / $20 platform fee with one deploying seat | [Hobby](https://vercel.com/docs/plans/hobby), [Pro](https://vercel.com/docs/plans/pro-plan) |
+| Private S3 application buckets | Static frontend; selected models/publications/request counters | Same buckets |
+| CloudFront | One active $0 FREE subscription, OAC, two functions and required associated WAF ACL | Same |
+| HTTPS | Non-exportable public ACM certificate; existing domain | Same |
+| API Lambda | Node 24, 512 MiB, 15-second timeout, concurrency cap 3 | Same |
+| Inference Lambda | Not provisioned | 1024 MiB, 80-second timeout, cap 1; zero provisioned concurrency |
+| Scheduler / Fargate / EC2 / NAT / database service | None | None |
+| Logs | Seven-day API/Lambda/gateway retention | Seven-day refresh logs |
+| ECR | None | Budget 1 GB of retained images, $0.10/month |
 
-Traffic assumptions remain explicit: 30 API calls/visitor, 50% forecast reads, average 20 KiB/API response; static 1 MiB/visitor and 10 CDN requests/visitor. This models mixed five-minute sessions, not an entitlement; long sessions, multiple panels, retries and bots increase traffic. Static transfer is 1.05 / 10.49 / 104.86 decimal GB. CloudFront assumes European viewers, 95% cache hits, one SPA rewrite per request, 0.05 GB origin storage and 100 upload PUTs/month; other geographies/cache misses change the result. Same-region AWS transfers and S3-to-CloudFront origin transfer are not billed again as internet egress. Public Binance downloads are inbound traffic.
+Assume 30 API calls/visit, 20 KiB average response, 1 MiB static transfer and ten CDN requests/visit. One historical snapshot response per visitor needs five publication GETs: a single minute head, both minute blobs, daily head and daily blob. API calls each incur one distributed limiter GET and conditional PUT. Live market/candle polling remains every 60 seconds; snapshot polling is disabled. Actual sessions, retries and reloads vary.
 
-API compute remains an **unmeasured** 250 ms at 512 MiB. Every call incurs limiter GET + conditional PUT; the 50% forecast mix adds two GETs per forecast call. Minute work measured 77 GETs cold, two warm and four PUTs; daily measured 78 GETs and four PUTs. Contention/retries/probes add requests. Budget 5 GB average publication/model storage, 1 GB ECR (compressed size unmeasured), 1 KiB combined API/gateway logs per call, 16 KiB/minute job and 64 KiB/daily job, 14-day log retention. These log volumes are budgets, not measurements.
+Budget a conservative 100% frontend origin miss rate, 200 static upload PUTs/month, one manual publication with eight PUTs/month and 0.25 GB combined average S3 storage, including selected artifacts, snapshots, retained frontend versions and small deployment packages. SAM can use its private deployment-artifact bucket in addition to the two application buckets. Retained history grows; this is a storage budget, not a deletion policy.
 
-## A/B/C/D comparison
+API billed duration is an **unmeasured 250 ms average at 512 MiB**, including an allowance for cold requests across a session. API logs budget 1 KiB/request plus 50 KiB deployment/diagnostic logs monthly; retention storage uses an uncompressed 7/30 month of ingestion. API internet egress is budgeted separately because the browser calls API Gateway directly. CloudFront covers static delivery, not API requests/compute/S3 limiting. No new hosted zone or paid DNS feature is provisioned; parent-domain registration/existing shared DNS costs are outside incremental app hosting and must be included separately when auditing the account.
 
-All options keep the demo enabled continuously. Availability depends on the release gates, provider behavior and hosting quotas; no option promises zero cost or uninterrupted forecasts. C is a comparison only: no frontend bucket, CloudFront distribution, certificate or DNS record was created. Its future design would use a private S3 REST origin with OAC, a public ACM certificate, SPA rewrite/security headers and the same API origin. No API cache or forecast-validity extension is assumed.
+## Paid backend breakdown with active Free CDN
 
-Gross list-price projection, with **no unused AWS allowances**:
+No Lambda, Logs, S3 request or internet-transfer allowance/credit is subtracted here. Display rounding does not imply services are free.
 
-| Architecture | 1,000 visitors | 10,000 visitors | 100,000 visitors |
+| Monthly component | 10 visits | 100 visits | 1,000 visits |
 | --- | ---: | ---: | ---: |
-| A. Vercel Hobby + AWS | $15.65 | $18.77 | Ineligible at modeled quota; $49.96 AWS alone |
-| B. Vercel Pro + AWS | $35.65 | $38.77 | $69.96 |
-| C. S3 + CloudFront + AWS | $15.75 | $19.79 | $60.20 |
-| D. Existing EC2 observed reference | $15.00 | $15.00 | $15.00 |
+| API calls | 300 | 3,000 | 30,000 |
+| CloudFront Free + associated WAF/functions | $0 | $0 | $0 |
+| ACM public non-exportable HTTPS certificate | $0 | $0 | $0 |
+| S3 Standard storage, 0.25 GB budget | $0.005750 | $0.005750 | $0.005750 |
+| S3 GET/PUT, including limiting and uploads | $0.002720 | $0.017840 | $0.169040 |
+| Lambda requests | $0.000060 | $0.000600 | $0.006000 |
+| Lambda compute | $0.000625 | $0.006250 | $0.062500 |
+| API Gateway HTTP API | $0.000318 | $0.003180 | $0.031800 |
+| CloudWatch Logs ingestion + storage | $0.000196 | $0.001707 | $0.016817 |
+| Direct API internet data transfer | $0.000553 | $0.005530 | $0.055296 |
+| Scheduled ML / Fargate / ECR | $0 | $0 | $0 |
+| **Calculated total** | **$0.010222** | **$0.040857** | **$0.347204** |
 
-D's larger-traffic entries repeat the present observed bill for comparison; throughput, CPU credits, bandwidth charges and capacity at those volumes are unverified. They are not scaling estimates.
+Static delivery is approximately 0.0105 / 0.1049 / 1.0486 GB and 100 / 1,000 / 10,000 requests per month, comfortably below the Free plan's published 100 GB / one million request allowances. Its $0 subscription is a prerequisite, not an assumption that every AWS service is free. Free plans require account eligibility, a compatible distribution/WAF configuration and actual ACTIVE status. Historical account usage can affect eligibility; three Free subscriptions/account are permitted and some account plans are excluded. Do not silently create a paid plan or leave standalone WAF running after a failed activation. [CloudFront pricing](https://aws.amazon.com/cloudfront/pricing/), [eligibility and usage terms](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html).
 
-Conditional projection with the **entire account allowances unused and applicable**:
+## Manual versus daily refresh
 
-| Architecture | 1,000 visitors | 10,000 visitors | 100,000 visitors |
+The existing selected inference image is technically plausible for an occasional Lambda call. At the 1024 MiB Docker proxy, live Binance inference measured 13,585.393 ms cold including imports, 10,212.385 ms warm mean and 210.406 MiB whole-process peak RSS. Actual AWS initialization, model downloads and billed duration are unmeasured. Optional-refresh costs budget **20 seconds at 1024 MiB per invocation, all cold**, 77 model/head GETs, four publication PUTs and 16 KiB logs. No training is performed.
+
+| Scenario, before backend allowances | 10 visits | 100 visits | 1,000 visits |
 | --- | ---: | ---: | ---: |
-| A. Hobby, personal/non-commercial only | $8.46 | $10.87 | Ineligible at modeled quota; $35.43 AWS alone |
-| B. Pro | $28.46 | $30.87 | $55.43 |
-| C. S3 + CloudFront pay as you go | $8.46 | $10.88 | $35.45 |
-| D. Existing EC2 reference | $15.00 | $15.00 | $15.00 |
+| Recommended: local preparation/manual publication, no cloud inference | $0.0102 | $0.0409 | $0.3472 |
+| Optional Lambda enabled, four operator refreshes/month, 1 GB ECR budget | $0.1118 | $0.1424 | $0.4488 |
+| Hypothetical daily short-horizon refresh, 30 calls + Scheduler, 1 GB ECR | $0.1221 | $0.1527 | $0.4590 |
 
-The conditional calculation allocates **one** account-wide pool: Lambda 1 million requests/400,000 GB-seconds, Scheduler 14 million invocations, Logs 5 GB ingestion/storage and 100 GB applicable internet transfer. CloudFront separately includes 1 TB transfer, 10 million HTTP/S requests and 2 million function invocations, shared across distributions. It does not subtract the API's 100 GB from CloudFront again. Actual remaining eligibility is unknown; signup credits, API Gateway/S3 introductory offers and ECR trials are excluded. [Lambda](https://aws.amazon.com/lambda/pricing/), [Scheduler](https://aws.amazon.com/eventbridge/pricing/), [Logs](https://aws.amazon.com/cloudwatch/pricing/), [transfer](https://aws.amazon.com/api-gateway/pricing/), [CloudFront](https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/).
+Thirty 20-second inference calls add only $0.0100/month compute; ECR storage is the larger optional fixed cost. Daily versus four manual calls differs by about one cent/month here. The reason to prefer manual operation is the absence of a demonstrated portfolio benefit, extra schedule/operational dependencies and stale output risk, not a fabricated large savings claim. A daily short-horizon refresh would still expire for almost the whole day. Historical examples remain useful without refreshing them daily.
 
-Hobby requires personal non-commercial use and includes 100 GB fast transfer, 10 GB origin transfer and one million CDN requests. At 100,000 visitors the modeled transfer exceeds 100 GB and CDN requests reach the allowance with no headroom. Hobby can require waiting 30 days after exhausting usage, so it is unsuitable for an unconditional 24/7 requirement at that volume. A does not silently switch to Pro; B is the paid alternative. Pro's $20 usage credit is not transferable to AWS; static usage fits the modeled plan and the platform fee remains $20. CloudFront C uses **pay as you go**, so overages are billed rather than relying on the distinct flat-rate Free plan's quota. [Vercel limits](https://vercel.com/docs/plans/hobby).
+The actual daily pipeline has a configured 25-minute timeout, exceeding Lambda's maximum. Its single local complete run measured 15,806.131 ms process plus handler / 180.230 MiB peak RSS; that does not establish a safe maximum. It is omitted from AWS rather than adding Fargate or splitting mutable SQLite stages. Daily examples are prepared locally. No Scheduler resource is included; the hypothetical row is a comparison, not an implemented schedule.
 
-## Paid component detail and sensitivity
+## Rates and allowances
 
-Common AWS backend/ML costs underlying A and B; C adds frontend origin/CDN charges:
+Regional public price-list snapshots and container evidence remain in [measurements](serverless/measurements-2026-12-04.json). Rate inputs: Lambda $0.20/million requests and $0.0000166667/GB-second; Stockholm HTTP API $1.06/million; S3 Standard $0.023/GB-month, GET $0.0004/1,000 and PUT $0.005/1,000; Stockholm Logs $0.54/GB ingest and $0.028/GB-month storage; API internet transfer budget $0.09/GB; private ECR $0.10/GB-month; Scheduler $1/million. Static S3 us-east-1 uses the same modeled Standard/GET/PUT first-tier rates. [Lambda](https://aws.amazon.com/lambda/pricing/), [HTTP API](https://aws.amazon.com/api-gateway/pricing/), [S3](https://aws.amazon.com/s3/pricing/), [Logs](https://aws.amazon.com/cloudwatch/pricing/), [ECR](https://aws.amazon.com/ecr/pricing/), [ACM](https://aws.amazon.com/certificate-manager/pricing/).
 
-| Monthly item | 1,000 | 10,000 | 100,000 |
-| --- | ---: | ---: | ---: |
-| Lambda requests | $0.01464 | $0.06864 | $0.60864 |
-| Lambda compute, API + minute | $13.73264 | $14.29514 | $19.92015 |
-| HTTP API | $0.03180 | $0.31800 | $3.18000 |
-| S3 storage | $0.11500 | $0.11500 | $0.11500 |
-| S3 requests, including limiting | $1.08706 | $2.65306 | $18.31306 |
-| Scheduler | $0.04323 | $0.04323 | $0.04323 |
-| CloudWatch Logs + retention | $0.40953 | $0.56244 | $2.09156 |
-| Fargate daily compute | $0.05430 | $0.05430 | $0.05430 |
-| Fargate IPv4 | $0.00500 | $0.00500 | $0.00500 |
-| API internet transfer | $0.05530 | $0.55296 | $5.52960 |
-| ECR | $0.10000 | $0.10000 | $0.10000 |
-| **AWS subtotal** | **$15.65** | **$18.77** | **$49.96** |
-| C frontend CDN/origin, gross | $0.10398 | $1.02494 | $10.23455 |
-| C frontend origin, unused CDN allowances | $0.00185 | $0.00365 | $0.02165 |
+An alternate fully-unused-allowance scenario projects **$0.0030 / $0.0210 / $0.2008**. It assumes applicable shared Lambda 1 million requests / 400,000 GB-seconds, 5 GB Logs, 100 GB applicable internet transfer and unused Free-plan S3 Standard storage credits. It does not waive HTTP API or S3 requests, use expiring signup credits or assume trial benefits. Backend allowance applicability and remaining payer-account credits have not been queried; CloudFront's plan credits and other workloads share the account. This alternate scenario is not needed to reach the $2 target and must not be treated as verified eligibility.
 
-Every additional average minute-worker second at 2048 MiB costs **$1.44/month** gross. Five/ten/fifteen/thirty/80 seconds produce $7.20/$14.40/$21.60/$43.20/$115.20 minute compute alone. Budget unmeasured S3/platform latency and provider variability; the table is not a spending cap. At 100% cold frequency the observed 2048 MiB sample alone implies $18.83/month minute compute. A timeout-heavy workload can cost much more while returning unavailable forecasts. Global throttles and per-client limiting do not guarantee a maximum bill.
+## Cost risks and actual savings
 
-At three million API calls, the limiter's GET/PUT pair alone costs $16.20/month before contention. A future limiter redesign needs equivalent distributed security semantics and a separate measured comparison. Cadence, source freshness, forecast expiry and model quality are not reduced for savings. Publications add approximately 4 GB/month retained history ($0.09/month additional storage per accumulated month); no model/publication deletion is planned. Extra environments, logs, image versions, builds, seats, alarms, queries and abuse add costs.
+At 1,000 visits, if average API billing is one second instead of 250 ms, add $0.1875/month; at two seconds add $0.4375. Larger responses, long sessions, retries and bots add API/S3/log/transfer costs. Five requests/second is a throttle, not a billing cap, and distributed limiting itself performs paid writes on rejected requests. CloudFront's bundled static protections do not protect direct API origin spending. Budget notifications and account billing review are still needed; no hard zero-cost promise is made.
 
-One continuously allocated EC2 IPv4 costs $3.60/month; two-minute daily Fargate allocations project $0.005/month. The potential $3.595 difference is already part of an aggregate comparison if the supplied $15 contains IPv4: never add it again. Retained EBS, snapshots and idle addresses may remain billable after a future retirement. **This task realizes no EC2 or IPv4 savings.** During any future authorized parallel validation, add the still-running EC2 bill to serverless expenses.
+Retention means image, model, publication and deployment versions accumulate. S3 average 1 GB instead of 0.25 GB adds $0.01725/month before credits. The observed inference image was 323,672,574 bytes uncompressed; ECR bills stored compressed images, which have not been measured, so 1 GB is a conservative planning budget rather than an actual image bill. Rollback copies and duplicate dev/prod environments add storage and usage. A failed subscription activation can leave temporarily billable standalone resources; verify status and remediate only after review.
 
-Release decision: finish [AWS timing, effective IAM and freshness gates](SERVERLESS_DEPLOYMENT.md) before choosing a memory size or hosting option. With cost primary, use C as the next comparison candidate and retain D until savings and 24/7 forecast availability are demonstrated.
+The current owner-observed EC2 aggregate is about $0.50/day or $15/month. A continuously allocated public IPv4 alone is $3.60 per 30 days; do not add that again if it is already in $15. The new design has no customer-allocated public IPv4 or always-running compute. Potential savings at 1,000 visits are approximately $14.65/month after a separately approved EC2 retirement, subject to EBS/snapshot/address leftovers and account billing. Keeping EC2 during validation means its current bill continues. [Retirement candidates and rollback](SERVERLESS_DEPLOYMENT.md) require a separate authorization; this task stops, releases and deletes nothing.

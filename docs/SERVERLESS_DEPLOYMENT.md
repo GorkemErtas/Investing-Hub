@@ -1,122 +1,158 @@
-# Serverless deployment and rollback runbook
+# AWS portfolio deployment, DNS migration and rollback
 
-**Review-only delivery, 4 December 2026. No commands in the cloud phases below have been executed.** This task authorizes local implementation, commits, push and a pull request. It does not authorize deployment, DNS changes, stopping EC2, merging, or deleting AWS resources. The existing demo at `https://investinghub.gorkemertas.com` stays on EC2 throughout this work.
+Review-only delivery, 4 December 2026. Current production `https://investinghub.gorkemertas.com` remains on EC2. This task does not deploy, modify DNS, stop/delete AWS resources or merge PR #12. Cloud commands below are exact instructions for a separately reviewed and authorized operation, not commands executed during this task.
 
-Cloud phases are instructions for a separately authorized future operation. Use a new stack and generated bucket; never supply existing EC2 resources as stack-managed resources. Keep the current domain, EC2 worker and original artifact/database paths untouched during validation.
+## 1. Local validation and release artifacts
 
-## 1. Local preparation and verification
-
-From the repository root, using Node 24 for release validation, Python 3.13, AWS CLI v2, SAM CLI and a Linux Docker engine. PowerShell examples assume PowerShell 7. Use a **separate** Python environment for cloud dependencies because botocore's `python-dateutil<3` requirement differs from the existing research environment.
+Use Node 24 for release validation, Python 3.13, PowerShell 7.3+, current AWS CLI v2/SAM and Linux Docker. Keep credentials out of source. Use a separate cloud Python environment; do not rewrite the research environment's dependency versions. Existing unit tests use disposable synthetic fixtures and do not retrain selected models.
 
 ```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
 git switch feature/serverless-aws
 npm ci
 npm test
 npm run typecheck
+npm run lint
 npm run build
 npm run build:serverless
 node scripts/smoke-serverless.mjs
 npm run test:browser
+npm run test:browser -w webapp -- --config playwright.portfolio.config.ts
 python -m venv .serverless/venv
 .serverless/venv/Scripts/python.exe -m pip install -r deploy/serverless/requirements-benchmark.txt cfn-lint==1.61.0 pyyaml==6.0.4
 .serverless/venv/Scripts/python.exe -m unittest discover -s ml -p test_serverless.py -v
+.serverless/venv/Scripts/cfn-lint.exe deploy/serverless/template.yaml deploy/serverless/registry.yaml --regions eu-north-1
+.serverless/venv/Scripts/cfn-lint.exe deploy/serverless/frontend.yaml --regions us-east-1
 .serverless/venv/Scripts/python.exe deploy/serverless/check_security.py
 .serverless/venv/Scripts/python.exe -m deploy.serverless.policy_matrix
-.serverless/venv/Scripts/cfn-lint.exe deploy/serverless/template.yaml deploy/serverless/registry.yaml --regions eu-north-1
-docker buildx build --platform linux/amd64 --provenance=false --load -f deploy/serverless/Dockerfile -t investinghub-serverless:review .
-docker run --rm --network none --entrypoint python investinghub-serverless:review -c "from deploy.serverless.runtime import lambda_handler, daily; print('inference imports passed')"
 ```
 
-On Linux use `.serverless/venv/bin/python` and `.serverless/venv/bin/cfn-lint`. Run the complete original Python suite in the original research environment with `python -m unittest discover -s ml -p 'test_*.py'`. Real Mongo tests require a disposable local test server and `MONGO_TEST_PORT`; never point tests at the application database. CI provisions its own isolated Mongo service. No Mongo service is required by the guest Lambda.
+On Linux use the venv's `bin/python` and `bin/cfn-lint`. Run the full original Python suite in the research environment: `python -m unittest discover -s ml -p 'test_*.py'`. Mongo integration tests require only a disposable test database; CI supplies one. Never target an application database.
 
-Offline model replay and packaging use **new** output directories; existing output directories are rejected:
+Create NEW output directories; tools refuse existing outputs. The frozen-input tool reads the validated historical partitions, not production or Binance:
 
 ```powershell
 .serverless/venv/Scripts/python.exe -m deploy.serverless.benchmark --output .serverless/replay-release --runs 3
 .serverless/venv/Scripts/python.exe deploy/serverless/pack.py --output .serverless/models-release
+.serverless/venv/Scripts/python.exe -m deploy.serverless.prepare_snapshots --models .serverless/models-release --fixture .serverless/replay-release/input.json --output .serverless/snapshots-release
+node scripts/verify-snapshots.mjs .serverless/snapshots-release/forecasts-v2.json .serverless/snapshots-release/objective-forecasts.json .serverless/snapshots-release/predictions.json
 .serverless/venv/Scripts/python.exe deploy/serverless/costs.py
 ```
 
-The replay uses validated local historical partitions and compares every output field with the EC2 inference source code on the same frozen inputs. It writes raw input, EC2-code output and cold-process measurements under the ignored output directory. It does not run on live EC2, measure AWS performance, assess predictive accuracy or contact Binance. Do not present this as deployed-environment parity. Run the same frozen fixture in the built Linux image before cloud approval; differences or unavailable outputs must be investigated before release.
+The prepared examples use recorded historical/as-of clocks and remain labeled historical. Their original source/target times are not restamped; `snapshot-manifest.json` records actual preparation time separately. Bundle verification checks all selected bytes/IDs, MAE-first policy and selected-only daily state. Only the NEW SQLite copy changes. Save the source commit, pin, frozen-input SHA, snapshot manifest, publication files and SQLite with exact file metadata in a private release archive; do not commit weights, raw quotes, SQLite or credentials.
 
-For the actual Linux-image replay, mount only the harness, selected bundle and frozen data. The application must load from `/var/task`, with no host-source fallback:
+Optional image verification, with no AWS operations:
 
 ```powershell
-.serverless/venv/Scripts/python.exe -m deploy.serverless.container_benchmark --image investinghub-serverless:review --models .serverless/models-release --fixture .serverless/replay-release/input.json --reference .serverless/replay-release/ec2-code-output.json --output .serverless/linux-replay --cold-runs 3 --warm-runs 5 --memory 1024 1536 2048
+docker buildx build --platform linux/amd64 --provenance=false --load -f deploy/serverless/Dockerfile -t investinghub-serverless:review .
+docker run --rm --network none --entrypoint python investinghub-serverless:review -c "from deploy.serverless.runtime import lambda_handler, daily; from anomaly_reviews import load_policy; load_policy(); print('imports and anomaly policy passed')"
+.serverless/venv/Scripts/python.exe -m deploy.serverless.container_benchmark --image investinghub-serverless:review --models .serverless/models-release --fixture .serverless/replay-release/input.json --reference .serverless/replay-release/ec2-code-output.json --output .serverless/linux-release --cold-runs 3 --warm-runs 5 --memory 1024 1536 2048
 ```
 
-The orchestrator creates a new directory, uses network-disabled read-only Linux containers, verifies enforced memory/CPU quotas, checks every selected identity/checksum and all output fields, and preserves all numerical differences. Explicit absolute/relative tolerance is `1e-12`; discrete fields require exact equality. A mismatch exits nonzero. Cold imports/handler and warm handler times are separate from Docker launch/preflight time. Per-process Linux `ru_maxrss` is cumulative, not independent per-invocation memory.
+Historical [Linux measurements](serverless/measurements-2026-12-04.json) are preserved. No new accuracy claim follows from replay equality.
 
-Replay daily inference separately on a new SQLite online-backup copy. This exercises original selected inference and publication verification, with no daily sync or training:
+## 2. Future isolated AWS preview
 
-```powershell
-$Repo = (Get-Location).Path
-$DailyReplayOutput = Join-Path $Repo '.serverless/daily-replay'
-New-Item -ItemType Directory $DailyReplayOutput
-.serverless/venv/Scripts/python.exe -m deploy.serverless.daily_replay --models .serverless/models-release --runtime-root . --output .serverless/daily-replay/ec2-code.json
-$DailyReplayArgs = @('run', '--rm', '--network', 'none', '--read-only', '--memory', '2048m', '--cpus', '1',
-  '--tmpfs', '/tmp:rw,nosuid,nodev,size=128m', '--entrypoint', 'python',
-  '--mount', "type=bind,source=$Repo/deploy/serverless/daily_replay.py,target=/harness/daily.py,readonly",
-  '--mount', "type=bind,source=$Repo/.serverless/models-release,target=/models,readonly",
-  '--mount', "type=bind,source=$DailyReplayOutput,target=/output",
-  'investinghub-serverless:review', '/harness/daily.py', '--models', '/models',
-  '--runtime-root', '/var/task', '--output', '/output/linux.json')
-docker @DailyReplayArgs
-.serverless/venv/Scripts/python.exe -c "import json; from pathlib import Path; from deploy.serverless.container_probe import compare; p=Path('.serverless/daily-replay'); print(compare(json.loads((p/'linux.json').read_text())['forecasts'], json.loads((p/'ec2-code.json').read_text())['forecasts']))"
-```
-
-A bounded live-data probe is also available. It permits only public Binance endpoints and substitutes local CAS storage for S3. It never reads cloud credentials or contacts production. It writes raw diagnostics only to the new ignored output directory. Run each memory configuration separately; all model-source mounts remain read-only:
+Require separate deployment authorization. Use a paid AWS account eligible for CloudFront Free, verify available subscription quota and historical-usage eligibility, and confirm the PricingPlanManager CloudFormation resource is supported. Do not silently choose a paid plan. New application resources must never import the production EC2 instance, its data, address, networking or DNS records. Keep the optional refresh disabled initially.
 
 ```powershell
-$LiveOutput = Join-Path $Repo '.serverless/live-release'
-New-Item -ItemType Directory $LiveOutput
-foreach ($ProbeMemory in @(1024,1536,2048)) {
-  $ProbeCpu = ($ProbeMemory / 1769).ToString('F6', [Globalization.CultureInfo]::InvariantCulture)
-  $LiveArgs = @('run', '--rm', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
-    '--memory', "${ProbeMemory}m", '--memory-swap', "${ProbeMemory}m", '--cpus', $ProbeCpu,
-    '--pids-limit', '64', '--tmpfs', '/tmp:rw,nosuid,nodev,size=128m',
-    '--mount', "type=bind,source=$Repo/deploy/serverless/live_probe.py,target=/harness/live.py,readonly",
-    '--mount', "type=bind,source=$Repo/.serverless/models-release,target=/models,readonly",
-    '--mount', "type=bind,source=$LiveOutput,target=/output", '--entrypoint', '/usr/bin/timeout',
-    'investinghub-serverless:review', '120', 'python', '/harness/live.py', '--kind', 'minute',
-    '--models', '/models', '--output', "/output/minute-$ProbeMemory.json", '--warm-runs', '2')
-  docker @LiveArgs
-  if ($LASTEXITCODE -ne 0) { throw "Probe failed for $ProbeMemory" }
-}
-```
-
-For full daily sync/validate/reconcile/predict/verify, use the same single-harness/model/output mounts with `--kind daily --warm-runs 0`, `--cpus 1`, `--memory 2048m` and an external 1560-second deadline. The daily pipeline itself retains its 1500-second subprocess bound. Inspect exit code, `failure`, `partial`, publication checksums, SQLite integrity, selected IDs and source hashes; never discard a timeout or unavailable result. Raw reports are retained even if a later trial is interrupted. These probes are not Lambda/Fargate billing or cloud-location availability evidence.
-
-The 4 December [curated results](serverless/measurements-2026-12-04.json) record 54 frozen invocations, nine live minute invocations and one complete live daily pipeline. The frozen minute comparison passes with 12 disclosed machine-precision float differences per output; daily has 120 exact field matches. The [architecture gate table](SERVERLESS_ARCHITECTURE.md#verification-evidence-and-release-gates) states exactly which gates remain open. The cost calculator consumes the curated measurements, uses an explicit 1% cold-frequency assumption and compares A/B/C/D. To project a new measurement set, curate only timings, source/model hashes, sample counts and numerical differences in the same evidence schema and pass `--evidence <PATH>`; keep candles, raw forecasts, weights and databases out of Git.
-
-## 2. Future isolated dev environment
-
-Cloud operations below require separate authorization.
-
-First select a deployment profile, verify its account ID with `aws sts get-caller-identity`, and verify region `eu-north-1`. No credentials belong in this repository. Verify the account supports the configured reserved concurrency and has permission to create only the new stack resources. The deployment identity also needs CloudWatch log-delivery setup permissions; application roles do not receive them. [HTTP API logging permissions](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-logging.html). Inspect the target subnets for an Internet Gateway route; the templates create neither an Internet Gateway nor a NAT gateway. VPC and subnet parameters identify existing networking but do not import or modify those resources.
-
-Set these non-secret values to reviewed real values:
-
-```powershell
+aws sts get-caller-identity
 $Region = 'eu-north-1'
 $Stage = 'dev'
-$Stack = 'investinghub-serverless-dev'
-$RegistryStack = "investinghub-serverless-registry-$Stage"
-$FrontendOrigin = 'https://YOUR-REVIEWED-PREVIEW.vercel.app'
-$VpcId = 'vpc-REPLACE'
-$SubnetIds = 'subnet-REPLACE1,subnet-REPLACE2'
+$Stack = "investinghub-portfolio-$Stage"
+$FrontStack = "investinghub-portfolio-web-$Stage"
 $Pin = (Get-FileHash .serverless/models-release/manifest.json -Algorithm SHA256).Hash.ToLowerInvariant()
-$Tag = git rev-parse HEAD
+$Origins = 'https://investinghub.gorkemertas.com,https://preview.invalid'
+Push-Location deploy/serverless
+sam deploy --template-file template.yaml --config-file samconfig.toml --config-env $Stage --stack-name $Stack --no-execute-changeset --parameter-overrides "Environment=$Stage" "AllowedOrigins=$Origins" "ModelManifestSha256=$Pin" 'EnableInference=false'
+Pop-Location
 ```
 
-The new registry bootstrap is separate so the image exists before Lambda is created:
+SAM stages API code in its private deployment bucket and creates a change set. Inspect the exact returned identifier:
 
 ```powershell
-aws cloudformation deploy --region $Region --stack-name $RegistryStack --template-file deploy/serverless/registry.yaml --parameter-overrides "Environment=$Stage"
+aws cloudformation describe-change-set --region $Region --stack-name $Stack --change-set-name <RETURNED_CHANGE_SET>
+```
+
+Require only new API/storage/log/IAM resources and no EC2/ECS/Scheduler/DNS resource. A reviewed deployer can then execute that specific change set:
+
+```powershell
+aws cloudformation execute-change-set --region $Region --stack-name $Stack --change-set-name <RETURNED_CHANGE_SET>
+aws cloudformation wait stack-create-complete --region $Region --stack-name $Stack
+$Outputs = (aws cloudformation describe-stacks --region $Region --stack-name $Stack | ConvertFrom-Json).Stacks[0].Outputs
+$Bucket = ($Outputs | Where-Object OutputKey -EQ PublicationBucket).OutputValue
+$ApiOrigin = ($Outputs | Where-Object OutputKey -EQ ApiOrigin).OutputValue
+$env:PUBLICATION_BUCKET = $Bucket
+$env:AWS_DEFAULT_REGION = $Region
+.serverless/venv/Scripts/python.exe -m deploy.serverless.upload_models --directory .serverless/models-release
+.serverless/venv/Scripts/python.exe -m deploy.serverless.publish_snapshots --models .serverless/models-release --directory .serverless/snapshots-release
+Invoke-RestMethod "$ApiOrigin/api/health"
+Invoke-RestMethod "$ApiOrigin/api/ready"
+```
+
+Uploader/publisher permissions belong to a reviewed operator identity, not the API. Scope model PUT/GET to `models/$Pin/*`, publication GET/conditional PUT to this NEW bucket's `publications/minute/*` and `publications/daily/*`, plus ListBucket on that bucket. No delete, model promotion, EC2 or DNS permission is needed. The first upload verifies identical existing bytes on retry. Publication preflight invokes the actual shared schemas and checks SQLite before its first write. Keep the local source files/metadata stable while publishing. Never edit heads by hand.
+
+Create the frontend in us-east-1, without a custom-domain alias or DNS record:
+
+```powershell
+aws cloudformation create-change-set --region us-east-1 --stack-name $FrontStack --change-set-name portfolio-preview --change-set-type CREATE --template-body file://deploy/serverless/frontend.yaml --parameters "ParameterKey=Environment,ParameterValue=$Stage" "ParameterKey=ApiOrigin,ParameterValue=$ApiOrigin"
+aws cloudformation wait change-set-create-complete --region us-east-1 --stack-name $FrontStack --change-set-name portfolio-preview
+aws cloudformation describe-change-set --region us-east-1 --stack-name $FrontStack --change-set-name portfolio-preview
+```
+
+Review the private S3/OAC/distribution, dedicated functions/WAF and **FREE** subscription. WAF exists before subscription activation; any failed activation needs immediate review because standalone WAF/distribution usage may be billed. After the separate change-set approval:
+
+```powershell
+aws cloudformation execute-change-set --region us-east-1 --stack-name $FrontStack --change-set-name portfolio-preview
+aws cloudformation wait stack-create-complete --region us-east-1 --stack-name $FrontStack
+$FrontOutputs = (aws cloudformation describe-stacks --region us-east-1 --stack-name $FrontStack | ConvertFrom-Json).Stacks[0].Outputs
+$Website = ($FrontOutputs | Where-Object OutputKey -EQ WebsiteBucket).OutputValue
+$PreviewOrigin = ($FrontOutputs | Where-Object OutputKey -EQ PreviewOrigin).OutputValue
+$Distribution = ($FrontOutputs | Where-Object OutputKey -EQ DistributionId).OutputValue
+$PlanStatus = ($FrontOutputs | Where-Object OutputKey -EQ FreePlanStatus).OutputValue
+if ($PlanStatus -ne 'ACTIVE') { throw 'Free plan not ACTIVE; stop and review, do not assume $0 pricing' }
+```
+
+Save the subscription ARN and verify actual current status with the PricingPlanManager console/API; CloudFormation output is a creation-time snapshot. Verify `CurrentPlanTier=FREE`, dedicated WAF association, no paid add-ons and both buckets' public-access blocks. A failed eligibility check is a release blocker, not permission to deploy a paid alternative.
+
+Update only the NEW API stack's CORS allowlist by repeating the SAM change-set procedure with `$Origins = "https://investinghub.gorkemertas.com,$PreviewOrigin"`, the same pin and `EnableInference=false`. Review/execute the returned update change set and use `stack-update-complete` instead of the create waiter. Then build and upload the frontend:
+
+```powershell
+$env:VITE_API_ORIGIN = $ApiOrigin
+npm run build -w shared
+npm run typecheck -w webapp
+node scripts/build-portfolio.mjs .serverless/frontend-release
+$BuildRoot = (Resolve-Path .serverless/frontend-release).Path
+aws s3 cp "$BuildRoot/assets/" "s3://$Website/assets/" --recursive --cache-control 'public,max-age=31536000,immutable'
+aws s3 cp "$BuildRoot/" "s3://$Website/" --recursive --exclude 'assets/*' --exclude 'index.html' --cache-control 'no-cache'
+$IndexPut = aws s3api put-object --bucket $Website --key index.html --body "$BuildRoot/index.html" --content-type text/html --cache-control 'no-cache,max-age=0,must-revalidate' | ConvertFrom-Json
+$IndexPut.VersionId
+aws cloudfront create-invalidation --distribution-id $Distribution --paths '/index.html' '/' '/portfolio' '/learn' '/learning-hub' '/predictions' '/future-analysis'
+```
+
+Require release.json to name the reviewed commit, exact API origin, portfolioDemo=true and workingTreeDirty=false before upload. Save the index VersionId, source commit, release.json API origin, build directory, model pin and API change-set IDs in the private release record. Assets upload before index; no sync/delete or old-version cleanup occurs. Build outputs must be new directories. The production build's one snapshot query is shared across pages; reload only rereads JSON.
+
+## 3. Optional operator Lambda refresh
+
+This is unnecessary for the default demo. If separately approved, bootstrap only the optional ECR repository and review the returned change set before execution:
+
+```powershell
+$RegistryStack = "investinghub-portfolio-registry-$Stage"
+aws cloudformation create-change-set --region $Region --stack-name $RegistryStack --change-set-name optional-registry --change-set-type CREATE --template-body file://deploy/serverless/registry.yaml --parameters "ParameterKey=Environment,ParameterValue=$Stage"
+aws cloudformation wait change-set-create-complete --region $Region --stack-name $RegistryStack --change-set-name optional-registry
+aws cloudformation describe-change-set --region $Region --stack-name $RegistryStack --change-set-name optional-registry
+```
+
+After its separate approval:
+
+```powershell
+aws cloudformation execute-change-set --region $Region --stack-name $RegistryStack --change-set-name optional-registry
+aws cloudformation wait stack-create-complete --region $Region --stack-name $RegistryStack
 $RegistryOutputs = (aws cloudformation describe-stacks --region $Region --stack-name $RegistryStack | ConvertFrom-Json).Stacks[0].Outputs
 $RepositoryUri = ($RegistryOutputs | Where-Object OutputKey -EQ RepositoryUri).OutputValue
-$RepositoryArn = ($RegistryOutputs | Where-Object OutputKey -EQ RepositoryArn).OutputValue
 $RegistryHost = $RepositoryUri.Split('/')[0]
+$Tag = git rev-parse HEAD
 aws ecr get-login-password --region $Region | docker login --username AWS --password-stdin $RegistryHost
 docker tag investinghub-serverless:review "${RepositoryUri}:$Tag"
 docker push "${RepositoryUri}:$Tag"
@@ -124,93 +160,65 @@ $Digest = aws ecr describe-images --region $Region --repository-name "investingh
 $ImageUri = "${RepositoryUri}@$Digest"
 ```
 
-Review ECR scan findings before proceeding. The image digest and bundle pin, not a mutable tag, identify this release. Save their values with the source commit and configuration in a private release record.
+Use only the image built/validated from that reviewed commit. Review basic ECR vulnerability findings and account scan configuration; optional enhanced Inspector scanning may add charges and is not enabled by these templates.
 
-Create a change set for the isolated stack with **both schedules disabled**:
+Create a reviewed SAM UPDATE change set with the same parameters, `EnableInference=true`, `MinuteMemoryMb=1024` and `InferenceImageUri=<EXACT_REPOSITORY_URI>@sha256:<VERIFIED_DIGEST>`. Retain the same model pin. The fixed runbook stack names match the repository's exact Lambda source-ARN condition; do not rename stacks/functions without reviewing that policy. No Scheduler, Fargate, VPC or public inference route is created.
 
-```powershell
-$SamArgs = @('deploy', '--template-file', 'template.yaml', '--config-file', 'samconfig.toml',
-  '--config-env', $Stage, '--stack-name', $Stack, '--no-execute-changeset',
-  '--parameter-overrides', "Environment=$Stage", 'ScheduleState=DISABLED', 'EnableDaily=true',
-  "AllowedOrigins=$FrontendOrigin", "ModelManifestSha256=$Pin", "InferenceImageUri=$ImageUri",
-  "InferenceRepositoryArn=$RepositoryArn", "MinuteMemoryMb=2048", "DailyVpcId=$VpcId", "DailySubnetIds=$SubnetIds")
-Push-Location deploy/serverless
-sam @SamArgs
-Pop-Location
-```
-
-Inspect the returned change set with `aws cloudformation describe-change-set --region $Region --stack-name $Stack --change-set-name <RETURNED_CHANGE_SET>`. It must contain only new serverless resources, with no EC2 instance, ECS service, DNS record or existing bucket/database. A later authorized deployer can execute exactly that reviewed change set with `aws cloudformation execute-change-set --region $Region --stack-name $Stack --change-set-name <RETURNED_CHANGE_SET>`, then `aws cloudformation wait stack-create-complete --region $Region --stack-name $Stack`. For updates, use the corresponding `stack-update-complete` waiter. Stop on command errors; do not continue using empty outputs.
-
-Read outputs and upload the selected bundle using immutable writes:
+Invoke only with an IAM identity allowed `lambda:InvokeFunction` on `${Stack}-refresh`; add GetFunction/GetFunctionConfiguration for state inspection and log reads only for its log group:
 
 ```powershell
-$Outputs = (aws cloudformation describe-stacks --region $Region --stack-name $Stack | ConvertFrom-Json).Stacks[0].Outputs
-$Bucket = ($Outputs | Where-Object OutputKey -EQ PublicationBucket).OutputValue
-$ApiOrigin = ($Outputs | Where-Object OutputKey -EQ ApiOrigin).OutputValue
-$DailyCluster = ($Outputs | Where-Object OutputKey -EQ DailyClusterArn).OutputValue
-$DailyTask = ($Outputs | Where-Object OutputKey -EQ DailyTaskArn).OutputValue
-$DailyGroup = ($Outputs | Where-Object OutputKey -EQ DailySecurityGroupId).OutputValue
-$env:PUBLICATION_BUCKET = $Bucket
-$env:AWS_DEFAULT_REGION = $Region
-.serverless/venv/Scripts/python.exe -m deploy.serverless.upload_models --directory .serverless/models-release
-Invoke-RestMethod "$ApiOrigin/api/health"
-```
-
-The uploader needs `s3:PutObject` and `s3:GetObject` only for `models/$Pin/*` in this new bucket. It refuses conflicting existing bytes. A fresh `/api/ready` returns 503 until all publications have been generated; health alone is insufficient.
-
-Seed one minute invocation and one finite daily task, retaining schedules disabled:
-
-```powershell
+$RefreshFunction = "$Stack-refresh"
 $Now = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
-@{scheduledAt=$Now} | ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM .serverless/minute-event.json
-aws lambda invoke --region $Region --function-name "${Stack}-minute" --cli-binary-format raw-in-base64-out --payload file://.serverless/minute-event.json .serverless/minute-response.json
-$Network = @{awsvpcConfiguration=@{subnets=$SubnetIds.Split(',');securityGroups=@($DailyGroup);assignPublicIp='ENABLED'}}
-$Overrides = @{containerOverrides=@(@{name='daily';environment=@(@{name='SCHEDULED_AT';value=$Now})})}
-$Network | ConvertTo-Json -Depth 10 -Compress | Set-Content -Encoding utf8NoBOM .serverless/daily-network.json
-$Overrides | ConvertTo-Json -Depth 10 -Compress | Set-Content -Encoding utf8NoBOM .serverless/daily-overrides.json
-aws ecs run-task --region $Region --cluster $DailyCluster --task-definition $DailyTask --launch-type FARGATE --count 1 --network-configuration file://.serverless/daily-network.json --overrides file://.serverless/daily-overrides.json
+@{scheduledAt=$Now} | ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM .serverless/refresh-event.json
+aws lambda invoke --region $Region --function-name $RefreshFunction --cli-binary-format raw-in-base64-out --payload file://.serverless/refresh-event.json .serverless/refresh-response.json
+Get-Content .serverless/refresh-response.json
 ```
 
-Inspect `failures` in the RunTask response and save the returned task ARN. Use `aws ecs wait tasks-stopped --region $Region --cluster $DailyCluster --tasks <TASK_ARN>` and `aws ecs describe-tasks --region $Region --cluster $DailyCluster --tasks <TASK_ARN>`; require exit code 0 and verified publication. The minute snapshot may expire while the daily task runs. Generate another minute with a **new current timestamp** for a full readiness check; a successful duplicate slot is intentionally skipped. Do not bypass leases or overwrite heads to make tests pass.
+After multiple idle weeks the first call may return ResourceNotReady while the image is reoptimized. Inspect the state, wait with `aws lambda wait function-active-v2 --region $Region --function-name $RefreshFunction`, generate a NEW current timestamp/event and invoke again. Investigate other failures; do not loop blindly, reuse expired events or restamp forecasts. Require `status=published`, correct pin/checksums and both formats. Preserve unavailable rows and historical labels. Collect REPORT Init/Billed Duration/Max Memory Used to replace the explicit 20-second cost budget. Never invoke the retained 25-minute daily helper in Lambda or train a model in AWS.
 
-When isolated seeding passes, prepare a second reviewed SAM change set with the same parameter list and `ScheduleState=ENABLED`. Apply it only for this dev stack. Daily remains finite; schedules do not create an ECS service. A failed daily execution needs log review and an explicit retry after release/expiry of its lease. Scheduler delivery failures are distinct from inference failures; neither is treated as publication success.
+## 4. Acceptance gates before DNS
 
-## 3. Future Vercel preview and release gates
+- Check the default CloudFront preview HTTPS and every SPA route, language/theme, guest trades/watchlist persistence, charts/technical analysis, live market data and outage behavior. Guest data is origin-specific browser storage. Keeping the public hostname preserves its existing guest storage; preview-hostname data does not migrate automatically. Export it if needed.
+- Seeded `/api/ready` must be 200 even when valid historical forecasts are expired. `/api/demo/snapshots` must say historical_only; old live endpoints must still return unavailable on expiry. Verify original generation/as-of times and experimental/evaluation labels; no browser action invokes ML.
+- Confirm actual Lambda/API Gateway Binance access from Stockholm. Validate quotas, cold-response latency, CORS, spoofed-source-IP handling, distributed limiting/429, fail-closed S3 outage and bounded request sizes/timeouts. No fabricated fallback quote or forecast is acceptable.
+- Use IAM Access Analyzer and effective-role simulation for the new account resources. API publication/model writes, model/SQLite reads and inference invocation must be denied. Optional worker model writes and daily-prefix writes must be denied. Verify real conditional 412/conflict behavior, bucket versioning and interrupted/retried publication, preserving previous complete heads and all versions.
+- Verify Free-plan eligibility/ACTIVE status and actual allowance usage. Review dependency/image findings and measured billing. API origin costs are separate from the Free CDN. No continuous-freshness soak is required for historical examples; public availability and honest expiry presentation remain acceptance criteria.
 
-Create a **new** Vercel project after approval, with Root Directory `webapp` and access to files outside the root for the shared workspace. Retain `webapp/vercel.json` build/install settings. Set `VITE_API_ORIGIN=$ApiOrigin` for the intended environment. It is a public origin, never a credential. Keep Git auto-deploy disabled; use an explicitly authorized manual preview. Include that preview's exact origin in `AllowedOrigins`, regenerate a reviewed change set if it changes, and verify CORS from the browser. Do not add the production custom domain during this phase.
+## 5. Future production DNS migration and rollback
 
-Before any production decision require:
+No DNS change is performed now. Once the preview passes and production deployment is separately authorized, repeat with `Environment=prod`, new prod stacks/buckets and the same reviewed artifact policy; do not point the public domain at dev.
 
-1. Node 24/Linux CI, image build/import smoke, packaged adapter and all API contracts, checksum corruption, stale/future publications, duplicate/out-of-order events and lease-takeover tests pass.
-2. Frozen input/model hashes match across the original inference code and built image. A live-EC2 execution comparison has **not** been performed in this task; use an already approved reference artifact or a separate isolated copy, with identical input and clock. Never retrain or modify the live worker to obtain a result.
-3. In the isolated dev environment, confirm Binance's actual reachability/rate behavior, cold and warm runs, daily completion, eight selected daily model IDs, and unchanged MAE-first selections. No unavailable result may be hidden.
-4. Run a multi-day freshness soak spanning daily execution and cold environments. Sample both publication generation and source-candle ages and per-horizon expiry. Compare fresh-response availability and gaps with the EC2 baseline, including scheduler jitter. **No 90-second threshold change is authorized.** If availability regresses, do not cut over.
-5. Export CloudWatch logs and record Lambda REPORT `Duration`, `Billed Duration`, `Init Duration`, `Memory Size`, and `Max Memory Used`. Correlate `minute_finished` request IDs with successful publications; count skips, errors and timeouts separately. Report sample counts, p50/p95/p99 and maximum memory for cold and warm runs. Daily `daily_task_finished` reports wall time and child RSS; inspect task exit/stopped reason. Run a bounded concurrency/burst test, verify source-IP isolation and 429 responses, and measure S3 contention and API billed duration. Replace cost assumptions with these results.
-6. Check effective IAM in the deployed **new** stack: extract each inline role policy using `aws iam get-role-policy`, run `aws accessanalyzer validate-policy --policy-type IDENTITY_POLICY --policy-document file://<EXPORTED_POLICY>`, and investigate findings. Use `aws iam simulate-principal-policy` to verify the API cannot write publications/models or delete objects, worker roles cannot modify models or the other job's prefix, and Scheduler can invoke only its own target/pass only its own task roles. Offline lint is not this result.
-7. Confirm account allowances, Vercel eligibility and a measured cost budget. Review npm/image findings; the workspace currently has pre-existing npm advisories and is not security-cleared merely by these migration checks. The local AWS CLI/SAM tools were unavailable; account-side validation has not been run.
+For later domain authorization, request or select an issued, non-exportable public ACM certificate for `investinghub.gorkemertas.com` in us-east-1. Review CAA and complete its DNS validation through the existing authoritative provider only after explicit DNS approval. Record the existing hostname A/AAAA/CNAME/ALIAS records and TTL verbatim, and confirm the EC2 certificate remains valid across the rollback window. Do not move the parent zone or alter unrelated records.
 
-Use the following acceptance checks only in the separately authorized **new dev stack**:
+Create/review a frontend UPDATE change set with `AliasDomain=investinghub.gorkemertas.com`, the issued `CertificateArn`, existing Environment/ApiOrigin and all existing resources retained. Once the distribution is deployed and HTTPS verified, change only this hostname's approved DNS target to its CloudFront domain (Route 53 A/AAAA aliases if already using Route 53, otherwise the provider-supported CNAME). Preserve the public hostname and keep EC2 running throughout propagation and the rollback window. Record the exact changed records and target; do not guess a CloudFront hostname.
 
-- Test all three `MinuteMemoryMb` values with the same pin, fresh timestamps and unchanged schedule/expiry policy. Collect at least 30 cold and 300 warm successful runs per candidate plus failures/skips; keep Init and Billed Duration separate. Exercise the finite daily task across cold image pulls and representative data gaps, not only a warm local replay. Do not reduce production memory from the default based only on Docker proxies.
-- Confirm `aws s3api get-bucket-versioning --bucket <NEW_BUCKET>` returns `Enabled`. With each intended role, exercise the 54-case offline matrix's relevant requests. API model/SQLite reads and publication/model writes must be denied; minute/daily cross-prefix writes must be denied. Verify conditional generation creation succeeds once, repeats return 412, and blind/If-Match generation writes are denied. Head creation/update require conditions; stale ETags must return 412. Check that distinct head versions exist without deleting any object/version.
-- Interrupt only a disposable dev worker after its first blob, after its second blob and before head commit. Readers must retain the prior complete pair. Retry the same slot after release or lease expiry, then try an older event; older attempts must not move the high-water mark backwards. Attempt commit from the expired owner before and after takeover. Preserve orphan blobs for review.
-- Interrupt a new dev daily task before publication; verify the previous head/state SHA is unchanged. Recover using its immutable prior snapshot and require `PRAGMA integrity_check = ok`, no `PRAGMA foreign_key_check` rows and exactly the eight selected IDs/checksums before/after. Do not copy new state over the EC2 database.
-- Soak for multiple days including daily execution, 418/429 backoff, provider outage, cold starts and interrupted jobs. Sample both API formats every two seconds or slower to remain within the per-client limiter; record generated/source ages, target expiry, empty/unavailable counts and time-to-recovery. Compare the EC2 baseline using approved read-only samples or existing reference artifacts. A stale/expired result must never retain an available numeric forecast. Report fresh-response availability and longest gaps; passing isolated stale tests is insufficient for cutover.
+Rollback procedures:
 
-All probes add cost and must be included in the validation budget. There is no hard billing cap from Lambda concurrency or API throttling. Actual cloud tests and resource provisioning remain outside this task's no-deployment authorization.
+1. **Before DNS changes:** production is still EC2. Leave it and DNS unchanged. Preserve the new resources and inspect failures; do not delete stacks/buckets or use a paid-plan fallback automatically.
+2. **After domain cutover:** restore the exported hostname records and original TTL at the authoritative provider. Verify the still-running EC2 `/api/health`, guest flows and HTTPS as caches expire. No EC2 recreation, Compose change or serverless database overwrite is required.
+3. **Frontend release:** copy the saved good index version to a NEW current version, preserving all immutable assets, then invalidate the same paths:
 
-Only after these gates and a separate production authorization, repeat the isolated process with `Environment=prod`, a separate prod registry/stack/bucket, reviewed production configuration and disabled schedules initially. Do not reuse dev pointers, data buckets or roles. Do not point the production domain at dev.
+```powershell
+$GoodIndexVersion = '<RECORDED_GOOD_INDEX_VERSION>'
+$CopySource = "$Website/index.html?versionId=$([Uri]::EscapeDataString($GoodIndexVersion))"
+aws s3api copy-object --bucket $Website --key index.html --copy-source $CopySource --metadata-directive COPY
+aws cloudfront create-invalidation --distribution-id $Distribution --paths '/index.html' '/' '/portfolio' '/learn' '/learning-hub' '/predictions' '/future-analysis'
+```
 
-## 4. Future domain cutover and rollback
+4. **API/image:** rebuild the recorded good portfolio release commit in a separate checkout (never the superseded continuous-worker template), build its Lambda bundle and create a reviewed SAM UPDATE change set with its compatible pin, original origin allowlist and known image digest/configuration. Preserve the new S3 resources and data. Execute only that reviewed change set; never reset the production EC2 checkout.
+5. **Snapshots:** republish the saved validated same-pin local snapshot directory using `publish_snapshots.py`; it acquires fresh current-slot leases and commits new heads without altering historical forecast times or deleting old generations. File metadata must still satisfy the original SQLite attestation. If metadata was lost, stop or rerun local preparation from the saved selected bundle/frozen input into a NEW directory, then validate/publish. Never disable verification to force a rollback. A different model pin requires a separately reviewed release/stack; readers reject mismatches.
 
-No DNS changes are part of this PR. The intended production hostname remains `investinghub.gorkemertas.com`. Once separately authorized, export its exact existing DNS records/TTL, record the current Vercel release URL if any, keep EC2 healthy, and stage the verified prod API origin in the Vercel production environment. Add the hostname in the reviewed Vercel project's Settings → Domains. Use the exact DNS target and verification records supplied for that project; do not guess a target or alter the parent domain's unrelated records. Change only the reviewed hostname records, then verify HTTPS, SPA deep links, API CORS, guest persistence, all forecast formats and freshness. EC2 remains available for rollback. Stopping/releasing it or its IPv4 address requires another explicit task.
+## 6. EC2 retirement candidates after successful migration
 
-Rollback depends on the phase:
+This is an inventory for later approval, not permission or deletion commands. Concrete AWS IDs have not been queried and must be recorded before any action.
 
-- **Before DNS cutover:** production is still EC2. Leave its DNS and deployment alone. Disable only the new stack schedules by creating/executing a reviewed SAM update with the same parameters and `ScheduleState=DISABLED`. Keep `EnableDaily=true` if already provisioned, to avoid deleting task resources. Allow an in-flight finite task to exit; do not delete its state.
-- **After a separately authorized DNS cutover:** restore the exact previously exported hostname records and TTL at the authoritative DNS provider. The still-running EC2 deployment resumes traffic as caches expire. Verify the existing HTTPS health and guest flows. Do not recreate EC2, modify its Compose configuration, or copy the serverless state over its original data.
-- **Vercel application rollback while retaining serverless:** use `vercel rollback <RECORDED_GOOD_DEPLOYMENT_URL>` in the linked project, then verify that release's public API origin and the API CORS allowlist. [Vercel rollback CLI](https://vercel.com/docs/cli/rollback).
-- **API/image rollback:** rebuild the recorded good source commit in a separate checkout and create a reviewed SAM change set with its original image digest, the **same compatible model pin**, and recorded environment values. Keep the existing bucket, database snapshots and publications. Readers continue to reject stale data during recovery.
-- **Model-pin change:** the daily worker rejects a previous state bound to a different pin. Use a new isolated stack/bucket with a newly verified bundle and repeat the gates, or obtain a separately reviewed state-rebase procedure. Never relabel old state or manually overwrite publication heads. Keeping the previous stack intact provides a concrete rollback target.
+| Candidate | Required evidence before separately approved removal |
+| --- | --- |
+| Existing Stockholm t3.small Ubuntu 24.04 instance serving this demo | Production CloudFront/API smoke and rollback window complete; no shared workloads; retain an agreed recovery path |
+| Its attached EBS root/data volumes | Original SQLite databases, all selected/candidate model artifacts, source/configuration and required runtime data archived read-only with verified checksums; explicit volume/data-retention approval |
+| Its public IPv4 / any attached Elastic IP allocation | DNS fully points to CloudFront, no rollback dependency and no other association; stopping alone may leave an allocated address billable |
+| EC2-specific backup snapshots/AMIs | Separate retention decision after restore verification; preserve required original data/model archives |
+| Dedicated EC2-only security groups, instance profile/roles and obsolete monitoring | Confirm they are unshared, not needed by the new stacks or other applications and no longer referenced |
+| Old Compose/Caddy/backend/ML services and cron jobs | They retire with the instance only after successful migration; never stop them during this task |
 
-No rollback command here deletes AWS resources, model artifacts, databases or publication history. Keep release records and all generated data out of Git. The pull request must remain unmerged until review and the requested validation gates are resolved.
+Keep the domain, shared DNS zone, production ACM/CloudFront/OAC/S3/API resources and required archives. Retained EBS/snapshots/addresses can continue billing, so reconcile actual costs before claiming the full observed $15/month saving. No existing file, model artifact, database, EC2 instance or AWS resource is deleted by this task.
