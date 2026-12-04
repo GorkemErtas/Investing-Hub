@@ -23,6 +23,7 @@ jobs:
         with: { python-version: "3.13" }
       - run: python -m pip install -r deploy/serverless/requirements.txt cfn-lint==1.61.0 pyyaml==6.0.4
       - run: python -m unittest discover -s ml -p test_serverless.py -v
+      - run: python -m unittest discover -s ml -p test_aws_preflight.py -v
       - run: cfn-lint deploy/serverless/template.yaml deploy/serverless/registry.yaml --regions eu-north-1
       - run: cfn-lint deploy/serverless/frontend.yaml --regions us-east-1
       - run: python deploy/serverless/check_security.py
