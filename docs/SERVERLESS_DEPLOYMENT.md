@@ -21,6 +21,7 @@ python -m venv .serverless/venv
 .serverless/venv/Scripts/python.exe -m pip install -r deploy/serverless/requirements-benchmark.txt cfn-lint==1.61.0 pyyaml==6.0.4
 .serverless/venv/Scripts/python.exe -m unittest discover -s ml -p test_serverless.py -v
 .serverless/venv/Scripts/python.exe deploy/serverless/check_security.py
+.serverless/venv/Scripts/python.exe -m deploy.serverless.policy_matrix
 .serverless/venv/Scripts/cfn-lint.exe deploy/serverless/template.yaml deploy/serverless/registry.yaml --regions eu-north-1
 docker buildx build --platform linux/amd64 --provenance=false --load -f deploy/serverless/Dockerfile -t investinghub-serverless:review .
 docker run --rm --network none --entrypoint python investinghub-serverless:review -c "from deploy.serverless.runtime import lambda_handler, daily; print('inference imports passed')"
@@ -38,25 +39,59 @@ Offline model replay and packaging use **new** output directories; existing outp
 
 The replay uses validated local historical partitions and compares every output field with the EC2 inference source code on the same frozen inputs. It writes raw input, EC2-code output and cold-process measurements under the ignored output directory. It does not run on live EC2, measure AWS performance, assess predictive accuracy or contact Binance. Do not present this as deployed-environment parity. Run the same frozen fixture in the built Linux image before cloud approval; differences or unavailable outputs must be investigated before release.
 
-For a Linux replay, mount the repository's selected registries and frozen input **read-only**, and write only a fresh output directory:
+For the actual Linux-image replay, mount only the harness, selected bundle and frozen data. The application must load from `/var/task`, with no host-source fallback:
+
+```powershell
+.serverless/venv/Scripts/python.exe -m deploy.serverless.container_benchmark --image investinghub-serverless:review --models .serverless/models-release --fixture .serverless/replay-release/input.json --reference .serverless/replay-release/ec2-code-output.json --output .serverless/linux-replay --cold-runs 3 --warm-runs 5 --memory 1024 1536 2048
+```
+
+The orchestrator creates a new directory, uses network-disabled read-only Linux containers, verifies enforced memory/CPU quotas, checks every selected identity/checksum and all output fields, and preserves all numerical differences. Explicit absolute/relative tolerance is `1e-12`; discrete fields require exact equality. A mismatch exits nonzero. Cold imports/handler and warm handler times are separate from Docker launch/preflight time. Per-process Linux `ru_maxrss` is cumulative, not independent per-invocation memory.
+
+Replay daily inference separately on a new SQLite online-backup copy. This exercises original selected inference and publication verification, with no daily sync or training:
 
 ```powershell
 $Repo = (Get-Location).Path
-$ReplayOutput = Join-Path $Repo '.serverless/linux-replay'
-New-Item -ItemType Directory $ReplayOutput
-$DockerReplayArgs = @('run', '--rm', '--network', 'none', '--entrypoint', 'python',
-  '--mount', "type=bind,source=$Repo,target=/workspace,readonly",
-  '--mount', "type=bind,source=$ReplayOutput,target=/replay",
-  'investinghub-serverless:review', '/workspace/deploy/serverless/benchmark.py',
-  '--child', '--local', '/workspace/ml/artifacts/local',
-  '--runtime-root', '/var/task',
-  '--fixture', '/workspace/.serverless/replay-release/input.json', '--output', '/replay/result.json')
-docker @DockerReplayArgs
+$DailyReplayOutput = Join-Path $Repo '.serverless/daily-replay'
+New-Item -ItemType Directory $DailyReplayOutput
+.serverless/venv/Scripts/python.exe -m deploy.serverless.daily_replay --models .serverless/models-release --runtime-root . --output .serverless/daily-replay/ec2-code.json
+$DailyReplayArgs = @('run', '--rm', '--network', 'none', '--read-only', '--memory', '2048m', '--cpus', '1',
+  '--tmpfs', '/tmp:rw,nosuid,nodev,size=128m', '--entrypoint', 'python',
+  '--mount', "type=bind,source=$Repo/deploy/serverless/daily_replay.py,target=/harness/daily.py,readonly",
+  '--mount', "type=bind,source=$Repo/.serverless/models-release,target=/models,readonly",
+  '--mount', "type=bind,source=$DailyReplayOutput,target=/output",
+  'investinghub-serverless:review', '/harness/daily.py', '--models', '/models',
+  '--runtime-root', '/var/task', '--output', '/output/linux.json')
+docker @DailyReplayArgs
+.serverless/venv/Scripts/python.exe -c "import json; from pathlib import Path; from deploy.serverless.container_probe import compare; p=Path('.serverless/daily-replay'); print(compare(json.loads((p/'linux.json').read_text())['forecasts'], json.loads((p/'ec2-code.json').read_text())['forecasts']))"
 ```
 
-The original source and frozen data remain mounted read-only. Compare `linux-replay/result.json`'s `output` with `replay-release/ec2-code-output.json`; require exact discrete fields/model identities and document numerical differences with explicit tolerances if platform floating-point differences occur. No observed differences may be silently called identical.
+A bounded live-data probe is also available. It permits only public Binance endpoints and substitutes local CAS storage for S3. It never reads cloud credentials or contacts production. It writes raw diagnostics only to the new ignored output directory. Run each memory configuration separately; all model-source mounts remain read-only:
 
-## 2. Future isolated dev environment — authorization required
+```powershell
+$LiveOutput = Join-Path $Repo '.serverless/live-release'
+New-Item -ItemType Directory $LiveOutput
+foreach ($ProbeMemory in @(1024,1536,2048)) {
+  $ProbeCpu = ($ProbeMemory / 1769).ToString('F6', [Globalization.CultureInfo]::InvariantCulture)
+  $LiveArgs = @('run', '--rm', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+    '--memory', "${ProbeMemory}m", '--memory-swap', "${ProbeMemory}m", '--cpus', $ProbeCpu,
+    '--pids-limit', '64', '--tmpfs', '/tmp:rw,nosuid,nodev,size=128m',
+    '--mount', "type=bind,source=$Repo/deploy/serverless/live_probe.py,target=/harness/live.py,readonly",
+    '--mount', "type=bind,source=$Repo/.serverless/models-release,target=/models,readonly",
+    '--mount', "type=bind,source=$LiveOutput,target=/output", '--entrypoint', '/usr/bin/timeout',
+    'investinghub-serverless:review', '120', 'python', '/harness/live.py', '--kind', 'minute',
+    '--models', '/models', '--output', "/output/minute-$ProbeMemory.json", '--warm-runs', '2')
+  docker @LiveArgs
+  if ($LASTEXITCODE -ne 0) { throw "Probe failed for $ProbeMemory" }
+}
+```
+
+For full daily sync/validate/reconcile/predict/verify, use the same single-harness/model/output mounts with `--kind daily --warm-runs 0`, `--cpus 1`, `--memory 2048m` and an external 1560-second deadline. The daily pipeline itself retains its 1500-second subprocess bound. Inspect exit code, `failure`, `partial`, publication checksums, SQLite integrity, selected IDs and source hashes; never discard a timeout or unavailable result. Raw reports are retained even if a later trial is interrupted. These probes are not Lambda/Fargate billing or cloud-location availability evidence.
+
+The 4 December [curated results](serverless/measurements-2026-12-04.json) record 54 frozen invocations, nine live minute invocations and one complete live daily pipeline. The frozen minute comparison passes with 12 disclosed machine-precision float differences per output; daily has 120 exact field matches. The [architecture gate table](SERVERLESS_ARCHITECTURE.md#verification-evidence-and-release-gates) states exactly which gates remain open. The cost calculator consumes the curated measurements, uses an explicit 1% cold-frequency assumption and compares A/B/C/D. To project a new measurement set, curate only timings, source/model hashes, sample counts and numerical differences in the same evidence schema and pass `--evidence <PATH>`; keep candles, raw forecasts, weights and databases out of Git.
+
+## 2. Future isolated dev environment
+
+Cloud operations below require separate authorization.
 
 First select a deployment profile, verify its account ID with `aws sts get-caller-identity`, and verify region `eu-north-1`. No credentials belong in this repository. Verify the account supports the configured reserved concurrency and has permission to create only the new stack resources. The deployment identity also needs CloudWatch log-delivery setup permissions; application roles do not receive them. [HTTP API logging permissions](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-logging.html). Inspect the target subnets for an Internet Gateway route; the templates create neither an Internet Gateway nor a NAT gateway. VPC and subnet parameters identify existing networking but do not import or modify those resources.
 
@@ -98,7 +133,7 @@ $SamArgs = @('deploy', '--template-file', 'template.yaml', '--config-file', 'sam
   '--config-env', $Stage, '--stack-name', $Stack, '--no-execute-changeset',
   '--parameter-overrides', "Environment=$Stage", 'ScheduleState=DISABLED', 'EnableDaily=true',
   "AllowedOrigins=$FrontendOrigin", "ModelManifestSha256=$Pin", "InferenceImageUri=$ImageUri",
-  "InferenceRepositoryArn=$RepositoryArn", "DailyVpcId=$VpcId", "DailySubnetIds=$SubnetIds")
+  "InferenceRepositoryArn=$RepositoryArn", "MinuteMemoryMb=2048", "DailyVpcId=$VpcId", "DailySubnetIds=$SubnetIds")
 Push-Location deploy/serverless
 sam @SamArgs
 Pop-Location
@@ -152,7 +187,17 @@ Before any production decision require:
 4. Run a multi-day freshness soak spanning daily execution and cold environments. Sample both publication generation and source-candle ages and per-horizon expiry. Compare fresh-response availability and gaps with the EC2 baseline, including scheduler jitter. **No 90-second threshold change is authorized.** If availability regresses, do not cut over.
 5. Export CloudWatch logs and record Lambda REPORT `Duration`, `Billed Duration`, `Init Duration`, `Memory Size`, and `Max Memory Used`. Correlate `minute_finished` request IDs with successful publications; count skips, errors and timeouts separately. Report sample counts, p50/p95/p99 and maximum memory for cold and warm runs. Daily `daily_task_finished` reports wall time and child RSS; inspect task exit/stopped reason. Run a bounded concurrency/burst test, verify source-IP isolation and 429 responses, and measure S3 contention and API billed duration. Replace cost assumptions with these results.
 6. Check effective IAM in the deployed **new** stack: extract each inline role policy using `aws iam get-role-policy`, run `aws accessanalyzer validate-policy --policy-type IDENTITY_POLICY --policy-document file://<EXPORTED_POLICY>`, and investigate findings. Use `aws iam simulate-principal-policy` to verify the API cannot write publications/models or delete objects, worker roles cannot modify models or the other job's prefix, and Scheduler can invoke only its own target/pass only its own task roles. Offline lint is not this result.
-7. Confirm account allowances, Vercel eligibility and a measured cost budget. Review npm/image findings; the workspace currently has pre-existing npm advisories and is not security-cleared merely by these migration checks.
+7. Confirm account allowances, Vercel eligibility and a measured cost budget. Review npm/image findings; the workspace currently has pre-existing npm advisories and is not security-cleared merely by these migration checks. The local AWS CLI/SAM tools were unavailable; account-side validation has not been run.
+
+Use the following acceptance checks only in the separately authorized **new dev stack**:
+
+- Test all three `MinuteMemoryMb` values with the same pin, fresh timestamps and unchanged schedule/expiry policy. Collect at least 30 cold and 300 warm successful runs per candidate plus failures/skips; keep Init and Billed Duration separate. Exercise the finite daily task across cold image pulls and representative data gaps, not only a warm local replay. Do not reduce production memory from the default based only on Docker proxies.
+- Confirm `aws s3api get-bucket-versioning --bucket <NEW_BUCKET>` returns `Enabled`. With each intended role, exercise the 54-case offline matrix's relevant requests. API model/SQLite reads and publication/model writes must be denied; minute/daily cross-prefix writes must be denied. Verify conditional generation creation succeeds once, repeats return 412, and blind/If-Match generation writes are denied. Head creation/update require conditions; stale ETags must return 412. Check that distinct head versions exist without deleting any object/version.
+- Interrupt only a disposable dev worker after its first blob, after its second blob and before head commit. Readers must retain the prior complete pair. Retry the same slot after release or lease expiry, then try an older event; older attempts must not move the high-water mark backwards. Attempt commit from the expired owner before and after takeover. Preserve orphan blobs for review.
+- Interrupt a new dev daily task before publication; verify the previous head/state SHA is unchanged. Recover using its immutable prior snapshot and require `PRAGMA integrity_check = ok`, no `PRAGMA foreign_key_check` rows and exactly the eight selected IDs/checksums before/after. Do not copy new state over the EC2 database.
+- Soak for multiple days including daily execution, 418/429 backoff, provider outage, cold starts and interrupted jobs. Sample both API formats every two seconds or slower to remain within the per-client limiter; record generated/source ages, target expiry, empty/unavailable counts and time-to-recovery. Compare the EC2 baseline using approved read-only samples or existing reference artifacts. A stale/expired result must never retain an available numeric forecast. Report fresh-response availability and longest gaps; passing isolated stale tests is insufficient for cutover.
+
+All probes add cost and must be included in the validation budget. There is no hard billing cap from Lambda concurrency or API throttling. Actual cloud tests and resource provisioning remain outside this task's no-deployment authorization.
 
 Only after these gates and a separate production authorization, repeat the isolated process with `Environment=prod`, a separate prod registry/stack/bucket, reviewed production configuration and disabled schedules initially. Do not reuse dev pointers, data buckets or roles. Do not point the production domain at dev.
 
