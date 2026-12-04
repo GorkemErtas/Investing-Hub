@@ -1,0 +1,21 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: New immutable image repository for the isolated serverless environment
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [dev, prod]
+Resources:
+  InferenceRepository:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: !Sub "investinghub-serverless-${Environment}"
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EncryptionConfiguration: { EncryptionType: AES256 }
+Outputs:
+  RepositoryUri:
+    Value: !GetAtt InferenceRepository.RepositoryUri
+  RepositoryArn:
+    Value: !GetAtt InferenceRepository.Arn

@@ -1,0 +1,422 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Isolated Investing Hub guest migration; no existing EC2 or DNS resources
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [dev, prod]
+  AllowedOrigins:
+    Type: String
+    Description: Comma-separated exact HTTPS frontend origins; no wildcard
+  ModelManifestSha256:
+    Type: String
+    AllowedPattern: "[a-f0-9]{64}"
+  InferenceImageUri:
+    Type: String
+    AllowedPattern: '[0-9]{12}\.dkr\.ecr\.eu-north-1\.amazonaws\.com/investinghub-serverless-(dev|prod)@sha256:[a-f0-9]{64}'
+  InferenceRepositoryArn:
+    Type: String
+    AllowedPattern: "arn:aws:ecr:eu-north-1:[0-9]{12}:repository/investinghub-serverless-(dev|prod)"
+  ScheduleState:
+    Type: String
+    Default: DISABLED
+    AllowedValues: [ENABLED, DISABLED]
+  EnableDaily:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+  DailyVpcId:
+    Type: AWS::EC2::VPC::Id
+  DailySubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+Conditions:
+  DailyEnabled: !Equals [!Ref EnableDaily, "true"]
+Resources:
+  Publications:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      VersioningConfiguration: { Status: Enabled }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireNewRuntimeCountersOnly
+            Status: Enabled
+            Prefix: limits/
+            ExpirationInDays: 1
+            NoncurrentVersionExpiration: { NoncurrentDays: 1 }
+  BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Publications
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt Publications.Arn, !Sub "${Publications.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+          - Effect: Deny
+            Principal: "*"
+            Action: s3:PutObject
+            Resource: !Sub "${Publications.Arn}/models/*"
+            Condition: { "Null": { "s3:if-none-match": "true" } }
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-api"
+      RetentionInDays: 14
+  MinuteLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-minute"
+      RetentionInDays: 14
+  GatewayLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { RetentionInDays: 14 }
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ReadPublicationsAndCountRequests
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # S3 returns 403 for missing keys without ListBucket. Required for
+              # first-client counter creation; this grants key discovery only.
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Publications.Arn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${Publications.Arn}/publications/*"
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub "${Publications.Arn}/limits/public/*"
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${ApiLogs.Arn}"
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: "$default"
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+      AccessLogSettings:
+        DestinationArn: !GetAtt GatewayLogs.Arn
+        Format: '{"requestId":"$context.requestId","status":"$context.status","latency":"$context.responseLatency","route":"$context.routeKey"}'
+      # Express handles CORS, including rejected-origin responses and preflight.
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ApiLogs
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-api"
+      Runtime: nodejs24.x
+      Architectures: [x86_64]
+      CodeUri: ../../.serverless/api/
+      Handler: index.handler
+      MemorySize: 512
+      Timeout: 15
+      ReservedConcurrentExecutions: 10
+      Role: !GetAtt ApiRole.Arn
+      Environment:
+        Variables:
+          NODE_ENV: production
+          CORS_ORIGINS: !Ref AllowedOrigins
+          PUBLICATION_BUCKET: !Ref Publications
+          MODEL_MANIFEST_SHA256: !Ref ModelManifestSha256
+      Events:
+        ApiProxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /{proxy+}
+            Method: ANY
+            PayloadFormatVersion: "2.0"
+  MinuteRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: SelectedMinuteInferenceOnly
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Publications.Arn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${Publications.Arn}/models/${ModelManifestSha256}/*"
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub "${Publications.Arn}/publications/minute/*"
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt MinuteLogs.Arn
+  MinuteFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: MinuteLogs
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-minute"
+      PackageType: Image
+      ImageUri: !Ref InferenceImageUri
+      Architectures: [x86_64]
+      MemorySize: 2048
+      EphemeralStorage: { Size: 1024 }
+      Timeout: 80
+      ReservedConcurrentExecutions: 1
+      Role: !GetAtt MinuteRole.Arn
+      EventInvokeConfig:
+        MaximumEventAgeInSeconds: 60
+        MaximumRetryAttempts: 0
+      Environment:
+        Variables:
+          PUBLICATION_BUCKET: !Ref Publications
+          MODEL_MANIFEST_SHA256: !Ref ModelManifestSha256
+  Schedules:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties:
+      Name: !Ref AWS::StackName
+  MinuteSchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
+              ArnEquals: { aws:SourceArn: !GetAtt Schedules.Arn }
+      Policies:
+        - PolicyName: InvokeMinuteOnly
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt MinuteFunction.Arn
+  MinuteSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      GroupName: !Ref Schedules
+      ScheduleExpression: rate(1 minute)
+      FlexibleTimeWindow: { Mode: "OFF" }
+      State: !Ref ScheduleState
+      Target:
+        Arn: !GetAtt MinuteFunction.Arn
+        RoleArn: !GetAtt MinuteSchedulerRole.Arn
+        Input: '{"scheduledAt":"<aws.scheduler.scheduled-time>"}'
+        RetryPolicy: { MaximumEventAgeInSeconds: 60, MaximumRetryAttempts: 0 }
+  DailyLogs:
+    Type: AWS::Logs::LogGroup
+    Condition: DailyEnabled
+    Properties: { RetentionInDays: 14 }
+  DailyCluster:
+    Type: AWS::ECS::Cluster
+    Condition: DailyEnabled
+  DailyNetwork:
+    Type: AWS::EC2::SecurityGroup
+    Condition: DailyEnabled
+    Properties:
+      GroupDescription: Finite daily inference; no ingress
+      VpcId: !Ref DailyVpcId
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+  DailyExecutionRole:
+    Type: AWS::IAM::Role
+    Condition: DailyEnabled
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
+              ArnLike:
+                {
+                  aws:SourceArn: !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*",
+                }
+      Policies:
+        - PolicyName: PullOneImageAndLog
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  [
+                    ecr:BatchCheckLayerAvailability,
+                    ecr:GetDownloadUrlForLayer,
+                    ecr:BatchGetImage,
+                  ]
+                Resource: !Ref InferenceRepositoryArn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt DailyLogs.Arn
+  DailyRole:
+    Type: AWS::IAM::Role
+    Condition: DailyEnabled
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
+              ArnLike:
+                {
+                  aws:SourceArn: !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*",
+                }
+      Policies:
+        - PolicyName: SelectedDailyInferenceOnly
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Publications.Arn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${Publications.Arn}/models/${ModelManifestSha256}/*"
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub "${Publications.Arn}/publications/daily/*"
+  DailyTask:
+    Type: AWS::ECS::TaskDefinition
+    Condition: DailyEnabled
+    Properties:
+      Cpu: "1024"
+      Memory: "2048"
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: { CpuArchitecture: X86_64, OperatingSystemFamily: LINUX }
+      ExecutionRoleArn: !GetAtt DailyExecutionRole.Arn
+      TaskRoleArn: !GetAtt DailyRole.Arn
+      ContainerDefinitions:
+        - Name: daily
+          Essential: true
+          Image: !Ref InferenceImageUri
+          EntryPoint: [python]
+          Command: ["-m", deploy.serverless.daily_task]
+          ReadonlyRootFilesystem: true
+          Environment:
+            - { Name: PUBLICATION_BUCKET, Value: !Ref Publications }
+            - { Name: MODEL_MANIFEST_SHA256, Value: !Ref ModelManifestSha256 }
+          MountPoints:
+            - { SourceVolume: scratch, ContainerPath: /tmp, ReadOnly: false }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref DailyLogs
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: daily
+      Volumes: [{ Name: scratch }]
+  DailySchedulerRole:
+    Type: AWS::IAM::Role
+    Condition: DailyEnabled
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
+              ArnEquals: { aws:SourceArn: !GetAtt Schedules.Arn }
+      Policies:
+        - PolicyName: RunOneFiniteTask
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource: !Ref DailyTask
+                Condition:
+                  { ArnEquals: { ecs:cluster: !GetAtt DailyCluster.Arn } }
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  [!GetAtt DailyRole.Arn, !GetAtt DailyExecutionRole.Arn]
+                Condition:
+                  {
+                    StringEquals:
+                      { iam:PassedToService: ecs-tasks.amazonaws.com },
+                  }
+  DailySchedule:
+    Type: AWS::Scheduler::Schedule
+    Condition: DailyEnabled
+    Properties:
+      GroupName: !Ref Schedules
+      ScheduleExpression: cron(15 0 * * ? *)
+      ScheduleExpressionTimezone: UTC
+      FlexibleTimeWindow: { Mode: "OFF" }
+      State: !Ref ScheduleState
+      Target:
+        Arn: !GetAtt DailyCluster.Arn
+        RoleArn: !GetAtt DailySchedulerRole.Arn
+        EcsParameters:
+          TaskDefinitionArn: !Ref DailyTask
+          LaunchType: FARGATE
+          TaskCount: 1
+          NetworkConfiguration:
+            AwsvpcConfiguration:
+              AssignPublicIp: ENABLED
+              Subnets: !Ref DailySubnetIds
+              SecurityGroups: [!Ref DailyNetwork]
+        Input: '{"containerOverrides":[{"name":"daily","environment":[{"name":"SCHEDULED_AT","value":"<aws.scheduler.scheduled-time>"}]}]}'
+        RetryPolicy: { MaximumEventAgeInSeconds: 3600, MaximumRetryAttempts: 0 }
+Outputs:
+  ApiOrigin:
+    Value: !Sub "https://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
+  PublicationBucket:
+    Value: !Ref Publications
+  MinuteScheduleName:
+    Value: !Ref MinuteSchedule
+  DailyScheduleName:
+    Condition: DailyEnabled
+    Value: !Ref DailySchedule
+  DailyClusterArn:
+    Condition: DailyEnabled
+    Value: !GetAtt DailyCluster.Arn
+  DailyTaskArn:
+    Condition: DailyEnabled
+    Value: !Ref DailyTask
+  DailySecurityGroupId:
+    Condition: DailyEnabled
+    Value: !Ref DailyNetwork

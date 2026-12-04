@@ -1,4 +1,5 @@
 import { ApiError } from '@investing-hub/shared/client';
+import { apiOrigin } from './apiOrigin';
 import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { forecastSchema, type ForecastHorizon } from '@investing-hub/shared/forecasts';
@@ -12,7 +13,7 @@ import {
 } from '@investing-hub/shared/contracts';
 
 async function get<T>(path: string, schema: z.ZodType<T>, signal: AbortSignal): Promise<T> {
-  const response = await fetch(`/api${path}`, {
+  const response = await fetch(`${apiOrigin}/api${path}`, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
     headers: { Accept: 'application/json' },
   });

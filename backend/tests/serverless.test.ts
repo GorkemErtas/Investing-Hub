@@ -1,0 +1,436 @@
+import { describe, expect, it, vi } from "vitest";
+import { S3Client } from "@aws-sdk/client-s3";
+import { Readable } from "node:stream";
+import type { APIGatewayProxyEventV2, Context } from "aws-lambda";
+import type { ObjectStore } from "../src/serverless/objects";
+import { createS3Objects } from "../src/serverless/objects";
+import { createLambdaAdapter } from "../src/serverless/adapter";
+import { createPublicationLoader, hash } from "../src/serverless/publications";
+import { S3RateLimitStore } from "../src/serverless/rateLimit";
+import { createApp } from "../src/app";
+import { parseConfig } from "../src/config";
+import {
+  forecastPublicationSchema,
+  forecastHorizonSchema,
+} from "@investing-hub/shared/forecasts";
+import { predictionPublicationSchema } from "@investing-hub/shared/predictions";
+import { objectivePublicationSchema } from "@investing-hub/shared/objectives";
+import { assets } from "@investing-hub/shared/contracts";
+import { forecastFixture } from "../../shared/tests/forecasts-fixtures";
+import { predictionFixture } from "../../shared/tests/predictions-fixtures";
+import {
+  objectiveFixture,
+  objectiveTestNow,
+} from "../../shared/tests/objective-fixtures";
+import {
+  createForecastReader,
+  unavailableForecast,
+} from "../src/predictions/forecasts";
+import {
+  createObjectiveReader,
+  unavailableObjectives,
+} from "../src/predictions/objectives";
+import { createPredictionReader } from "../src/predictions/service";
+
+class MemoryObjects implements ObjectStore {
+  values = new Map<string, { bytes: Buffer; etag: string }>();
+  serial = 0;
+  async get(key: string, limit: number) {
+    const value = this.values.get(key);
+    if (value && value.bytes.length > limit) throw Error("Oversized object");
+    return value;
+  }
+  async put(key: string, bytes: Buffer, etag?: string) {
+    if (this.values.get(key)?.etag !== etag) return false;
+    this.values.set(key, { bytes, etag: String(++this.serial) });
+    return true;
+  }
+  save(key: string, value: unknown) {
+    this.values.set(key, {
+      bytes: Buffer.from(JSON.stringify(value)),
+      etag: String(++this.serial),
+    });
+  }
+}
+const config = parseConfig({
+  NODE_ENV: "test",
+  TRUST_EDGE_PROXY: "true",
+  CORS_ORIGINS: "https://demo.example",
+});
+const pin = "a".repeat(64);
+function publish(
+  objects: MemoryObjects,
+  kind: "minute" | "daily",
+  name: string,
+  publication: unknown,
+) {
+  const payload = JSON.stringify(publication);
+  const key = `publications/${kind}/generations/abc/${name}.json`;
+  objects.save(key, { payload, sha256: hash(payload) });
+  objects.save(`publications/${kind}/current.json`, {
+    generation: {
+      modelManifestSha256: pin,
+      publications: {
+        [name]: { key, sha256: hash(objects.values.get(key)!.bytes) },
+      },
+      ...(kind === "daily"
+        ? {
+            registry: { size: 42, mtimeNs: "123" },
+            state: {
+              key: "publications/daily/generations/abc/state.sqlite3",
+              sha256: pin,
+            },
+          }
+        : {}),
+    },
+  });
+  return key;
+}
+function event(
+  path: string,
+  sourceIp = "198.51.100.1",
+  headers = {},
+): APIGatewayProxyEventV2 {
+  const [rawPath, rawQueryString = ""] = path.split("?");
+  return {
+    version: "2.0",
+    routeKey: "ANY /{proxy+}",
+    rawPath,
+    rawQueryString,
+    headers,
+    queryStringParameters: Object.fromEntries(
+      new URLSearchParams(rawQueryString),
+    ),
+    requestContext: {
+      accountId: "123456789012",
+      apiId: "test",
+      domainName: "test.execute-api.eu-north-1.amazonaws.com",
+      domainPrefix: "test",
+      http: {
+        method: "GET",
+        path: rawPath,
+        protocol: "HTTP/1.1",
+        sourceIp,
+        userAgent: "tests",
+      },
+      requestId: "test",
+      routeKey: "ANY /{proxy+}",
+      stage: "$default",
+      time: "",
+      timeEpoch: Date.now(),
+    },
+    isBase64Encoded: false,
+  };
+}
+const context = () => ({ callbackWaitsForEmptyEventLoop: true }) as Context;
+
+describe("Lambda HTTP API contracts", () => {
+  it("preserves routes, errors, CORS, headers, readiness and guest capabilities", async () => {
+    const market = {
+      markets: vi.fn(async () => ({ data: [] })),
+      candles: vi.fn(),
+    };
+    const invoke = createLambdaAdapter(
+      createApp(config, market, undefined, undefined, undefined, undefined, {
+        rateLimitStore: new S3RateLimitStore(new MemoryObjects()),
+        ready: async () => false,
+      }),
+    );
+    const health = await invoke(
+      event("/api/health", undefined, { origin: "https://demo.example" }),
+      context(),
+    );
+    expect(health).toMatchObject({
+      statusCode: 200,
+      headers: {
+        "x-content-type-options": "nosniff",
+        "access-control-allow-origin": "https://demo.example",
+      },
+    });
+    expect(JSON.parse(health.body)).toEqual({
+      status: "ok",
+      mode: "guest-demo",
+    });
+    for (const [path, status] of [
+      ["/api/capabilities", 200],
+      ["/api/candles/INVALID", 400],
+      ["/api/auth/login", 503],
+      ["/api/ready", 503],
+      ["/missing", 404],
+    ] as const)
+      expect((await invoke(event(path), context())).statusCode).toBe(status);
+    expect(
+      (
+        await invoke(
+          event("/api/health", undefined, { origin: "https://evil.example" }),
+          context(),
+        )
+      ).statusCode,
+    ).toBe(403);
+    const preflight = {
+      ...event("/api/markets", undefined, {
+        origin: "https://demo.example",
+        "access-control-request-method": "GET",
+      }),
+    };
+    preflight.requestContext.http.method = "OPTIONS";
+    expect((await invoke(preflight, context())).statusCode).toBe(204);
+    const malformed = event("/api/auth/login", undefined, {
+      "content-type": "application/json",
+    });
+    malformed.requestContext.http.method = "POST";
+    malformed.body = Buffer.from("{").toString("base64");
+    malformed.isBase64Encoded = true;
+    expect((await invoke(malformed, context())).statusCode).toBe(400);
+    malformed.body = Buffer.from(
+      JSON.stringify({ padding: "x".repeat(32768) }),
+    ).toString("base64");
+    expect((await invoke(malformed, context())).statusCode).toBe(413);
+    expect(() =>
+      invoke({ ...event("/api/health"), version: "1.0" }, context()),
+    ).toThrow();
+  });
+  it("overwrites spoofed edge headers and shares request counts across adapters", async () => {
+    const objects = new MemoryObjects();
+    const adapters = [0, 1].map(() =>
+      createLambdaAdapter(
+        createApp(
+          config,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { rateLimitStore: new S3RateLimitStore(objects) },
+        ),
+      ),
+    );
+    for (let index = 0; index < 120; index++) {
+      const response = await adapters[index % 2](
+        event("/api/capabilities", undefined, {
+          "X-Real-IP": `192.0.2.${index}`,
+          "x-forwarded-for": `192.0.2.${index}`,
+        }),
+        context(),
+      );
+      expect(response.statusCode).toBe(200);
+    }
+    const denied = await adapters[0](event("/api/capabilities"), context());
+    expect(denied.statusCode).toBe(429);
+    expect(JSON.parse(denied.body).error.code).toBe("RATE_LIMITED");
+    expect(
+      (await adapters[1](event("/api/capabilities", "198.51.100.2"), context()))
+        .statusCode,
+    ).toBe(200);
+  });
+});
+
+describe("S3 publication integrity and freshness", () => {
+  it("uses SDK preconditions and bounded streams, and fails closed on access denial", async () => {
+    const send = vi.spyOn(S3Client.prototype, "send");
+    const store = createS3Objects("offline-test-bucket");
+    try {
+      send.mockResolvedValueOnce({
+        ETag: '"one"',
+        ContentLength: 2,
+        Body: Readable.from([Buffer.from("{}")]),
+      });
+      expect((await store.get("state.json", 2))?.bytes.toString()).toBe("{}");
+      send.mockResolvedValueOnce({ ETag: '"two"' });
+      expect(await store.put("state.json", Buffer.from("{}"))).toBe(true);
+      expect(send.mock.calls[1][0].input).toMatchObject({ IfNoneMatch: "*" });
+      send.mockRejectedValueOnce({ $metadata: { httpStatusCode: 412 } });
+      expect(await store.put("state.json", Buffer.from("{}"), '"one"')).toBe(
+        false,
+      );
+      expect(send.mock.calls[2][0].input).toMatchObject({ IfMatch: '"one"' });
+      send.mockResolvedValueOnce({
+        ETag: '"one"',
+        ContentLength: 3,
+        Body: Readable.from([Buffer.from("bad")]),
+      });
+      await expect(store.get("state.json", 2)).rejects.toThrow("size");
+      send.mockRejectedValueOnce({ name: "NoSuchKey" });
+      expect(await store.get("missing.json", 2)).toBeUndefined();
+      send.mockRejectedValueOnce({ name: "AccessDenied" });
+      await expect(store.get("state.json", 2)).rejects.toMatchObject({
+        name: "AccessDenied",
+      });
+    } finally {
+      send.mockRestore();
+    }
+  });
+  it("rejects corrupt objects, wrong pins, path escapes, oversize and missing publications", async () => {
+    const objects = new MemoryObjects();
+    const load = createPublicationLoader(
+      objects,
+      "minute",
+      "forecasts-v2",
+      forecastPublicationSchema,
+      pin,
+    );
+    await expect(load()).rejects.toMatchObject({ code: "ENOENT" });
+    const now = objectiveTestNow;
+    const publication = {
+      version: "forecast-publication-v2",
+      generatedAt: new Date(now).toISOString(),
+      forecasts: assets.flatMap((a) =>
+        forecastHorizonSchema.options.map((h) =>
+          h === "1M"
+            ? unavailableForecast(
+                a.symbol,
+                h,
+                now,
+                "monthly_insufficient_independent_outcomes",
+              )
+            : forecastFixture(a.symbol, h, now),
+        ),
+      ),
+    };
+    const key = publish(objects, "minute", "forecasts-v2", publication);
+    expect(await load()).toEqual(publication);
+    await expect(
+      createPublicationLoader(
+        objects,
+        "minute",
+        "forecasts-v2",
+        forecastPublicationSchema,
+        "b".repeat(64),
+      )(),
+    ).rejects.toThrow("Unpinned");
+    objects.save(key, { payload: "{}", sha256: pin });
+    await expect(load()).rejects.toThrow("checksum");
+    const head = JSON.parse(
+      objects.values.get("publications/minute/current.json")!.bytes.toString(),
+    );
+    head.generation.publications["forecasts-v2"].key = "models/private";
+    objects.save("publications/minute/current.json", head);
+    await expect(load()).rejects.toThrow("reference");
+    objects.values.set("publications/minute/current.json", {
+      bytes: Buffer.alloc(16385),
+      etag: "x",
+    });
+    await expect(load()).rejects.toThrow("Oversized");
+  });
+  it("expires both minute formats at 90 seconds and keeps monthly unavailable", async () => {
+    const objects = new MemoryObjects();
+    let now = objectiveTestNow;
+    for (const kind of ["price", "objectives"]) {
+      const isPrice = kind === "price";
+      const value = {
+        version: isPrice
+          ? "forecast-publication-v2"
+          : "objective-publication-v3",
+        generatedAt: new Date(now).toISOString(),
+        forecasts: assets.flatMap((a) =>
+          forecastHorizonSchema.options.map((h) =>
+            h === "1M"
+              ? (isPrice ? unavailableForecast : unavailableObjectives)(
+                  a.symbol,
+                  h,
+                  now,
+                  "monthly_insufficient_independent_outcomes",
+                )
+              : (isPrice ? forecastFixture : objectiveFixture)(
+                  a.symbol,
+                  h,
+                  now,
+                ),
+          ),
+        ),
+      };
+      publish(
+        objects,
+        "minute",
+        isPrice ? "forecasts-v2" : "objective-forecasts",
+        value,
+      );
+      const reader = isPrice
+        ? createForecastReader(
+            config,
+            () => now,
+            createPublicationLoader(
+              objects,
+              "minute",
+              "forecasts-v2",
+              forecastPublicationSchema,
+              pin,
+            ),
+          )
+        : createObjectiveReader(
+            config,
+            () => now,
+            createPublicationLoader(
+              objects,
+              "minute",
+              "objective-forecasts",
+              objectivePublicationSchema,
+              pin,
+            ),
+          );
+      expect((await reader.read("BTCUSDT", "15m")).stale).toBe(false);
+      now += 90001;
+      expect(await reader.read("BTCUSDT", "15m")).toMatchObject(
+        isPrice
+          ? { stale: true, reason: "forecast_publication_expired" }
+          : {
+              stale: true,
+              direction: { reason: "objective_publication_expired" },
+            },
+      );
+      expect(await reader.read("BTCUSDT", "1M")).toMatchObject(
+        isPrice
+          ? { reason: "monthly_insufficient_independent_outcomes" }
+          : {
+              direction: {
+                reason: "monthly_insufficient_independent_outcomes",
+              },
+            },
+      );
+    }
+  });
+  it("binds daily registry state and applies the original daily expiry policy", async () => {
+    const objects = new MemoryObjects();
+    let now = objectiveTestNow;
+    const value = {
+      version: "price-predictions-v1",
+      generatedAt: new Date(now).toISOString(),
+      registry: { size: 42, mtimeNs: "123" },
+      forecasts: assets.map((a) => predictionFixture(a.symbol, now)),
+    };
+    publish(objects, "daily", "predictions", value);
+    const load = createPublicationLoader(
+      objects,
+      "daily",
+      "predictions",
+      predictionPublicationSchema,
+      pin,
+    );
+    const reader = createPredictionReader(config, () => now, load);
+    expect((await reader.read("BTCUSDT")).status).toBe("experimental");
+    now += 86400001;
+    expect((await reader.read("BTCUSDT")).reason).toBe(
+      "prediction_publication_expired",
+    );
+    publish(objects, "daily", "predictions", {
+      ...value,
+      registry: { size: 43, mtimeNs: "123" },
+    });
+    await expect(load()).rejects.toThrow("binding mismatch");
+  });
+  it("does not lose distributed increments and resets only after the window", async () => {
+    const objects = new MemoryObjects();
+    let now = 1000;
+    const a = new S3RateLimitStore(objects, () => now),
+      b = new S3RateLimitStore(objects, () => now);
+    expect(
+      (await Promise.all([a.increment("ip"), b.increment("ip")]))
+        .map((v) => v.totalHits)
+        .sort(),
+    ).toEqual([1, 2]);
+    now += 60000;
+    expect((await b.increment("ip")).totalHits).toBe(1);
+    objects.put = async () => false;
+    await expect(a.increment("ip")).rejects.toMatchObject({ status: 503 });
+  });
+});

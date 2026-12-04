@@ -1,7 +1,7 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import { rateLimit } from "express-rate-limit";
+import { rateLimit, type Store } from "express-rate-limit";
 import { z } from "zod";
 import { intervalSchema, symbolSchema } from "@investing-hub/shared/contracts";
 import type { Config } from "./config.js";
@@ -32,6 +32,7 @@ export function createApp(
   predictions: PredictionReader = createPredictionReader(config),
   forecasts: ForecastReader = createForecastReader(config),
   objectives: ObjectiveReader = createObjectiveReader(config),
+  runtime: { rateLimitStore?: Store; ready?: () => Promise<boolean> } = {},
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -80,6 +81,7 @@ export function createApp(
       limit: 120,
       standardHeaders: "draft-8",
       legacyHeaders: false,
+      ...(runtime.rateLimitStore ? { store: runtime.rateLimitStore } : {}),
       ...limiterIdentity(
         config.TRUST_EDGE_PROXY === "true" ||
           config.TRUST_RAILWAY_PROXY === "true",
@@ -97,6 +99,13 @@ export function createApp(
     next();
   });
   app.use("/api", express.json({ limit: "32kb" }));
+  if (runtime.ready)
+    app.get("/api/ready", async (_req, res) => {
+      const ready = await runtime.ready!().catch(() => false);
+      res
+        .status(ready ? 200 : 503)
+        .json({ status: ready ? "ready" : "unavailable" });
+    });
   app.get("/api/capabilities", (_req, res) =>
     res.json({
       accounts: Boolean(mobile?.repo.available()),

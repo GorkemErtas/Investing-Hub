@@ -1,0 +1,15 @@
+version = 0.1
+[dev.deploy.parameters]
+stack_name = "investinghub-serverless-dev"
+region = "eu-north-1"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+parameter_overrides = "Environment=dev ScheduleState=DISABLED EnableDaily=false"
+[prod.deploy.parameters]
+stack_name = "investinghub-serverless-prod"
+region = "eu-north-1"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+parameter_overrides = "Environment=prod ScheduleState=DISABLED EnableDaily=false"

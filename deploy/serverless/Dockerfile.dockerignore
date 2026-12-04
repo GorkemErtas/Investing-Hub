@@ -1,0 +1,14 @@
+**
+!ml/
+!ml/*.py
+!ml/config.json
+!ml/requirements-inference.txt
+!ml/multihorizon/
+!ml/multihorizon/*.py
+!deploy/
+!deploy/ec2/
+!deploy/ec2/artifacts.py
+!deploy/serverless/
+!deploy/serverless/*.py
+!deploy/serverless/requirements.txt
+!deploy/serverless/Dockerfile
