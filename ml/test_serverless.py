@@ -4,6 +4,8 @@ import importlib.util
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
+import shutil
 import sys
 import tempfile
 import threading
@@ -39,6 +41,28 @@ class MemoryObjects:
 
 
 class ServerlessTests(unittest.TestCase):
+    def test_allowlisted_image_sources_import_without_host_checkout_fallback(self):
+        repository = Path(__file__).resolve().parents[1]
+        dockerfile = (repository/'deploy/serverless/Dockerfile').read_text()
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for line in dockerfile.splitlines():
+                if not line.startswith('COPY '):
+                    continue
+                parts = line.split()[1:]
+                for source in parts[:-1]:
+                    destination = root/parts[-1]
+                    target = destination/Path(source).name if parts[-1].endswith('/') else destination
+                    self.assertTrue(target.resolve().is_relative_to(root.resolve()))
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(repository/source, target)
+            program = f"import sys; sys.path[:0] = [{str(root)!r}, {str(root/'ml')!r}]; " \
+                      "from deploy.serverless.runtime import lambda_handler, daily; " \
+                      "from pipeline import run; from common import load_config; " \
+                      "assert len(load_config()['symbols']) == 8"
+            result = subprocess.run([sys.executable, '-I', '-c', program], capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_scheduled_job_concurrency_duplicates_and_out_of_order_events(self):
         objects = MemoryObjects()
         jobs = [Job(objects, 'minute', '2026-12-04T10:00:00Z', 85, lambda: 100) for _ in range(16)]

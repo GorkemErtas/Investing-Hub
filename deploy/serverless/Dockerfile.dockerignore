@@ -1,4 +1,6 @@
 **
+!shared/
+!shared/contracts.ts
 !ml/
 !ml/*.py
 !ml/config.json

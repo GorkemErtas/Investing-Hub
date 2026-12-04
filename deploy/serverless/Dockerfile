@@ -3,6 +3,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_
 WORKDIR ${LAMBDA_TASK_ROOT}
 COPY deploy/serverless/requirements.txt deploy/serverless/requirements.txt
 RUN pip install --no-cache-dir -r deploy/serverless/requirements.txt
+COPY shared/contracts.ts shared/contracts.ts
 COPY ml/artifact.py ml/backup.py ml/common.py ml/daily.py ml/evaluation.py ml/features.py ml/forecast.py ml/ingestion.py ml/job_lock.py ml/json_store.py ml/lstm_inference.py ml/provider.py ml/publication.py ml/selection.py ml/store.py ml/pipeline.py ml/config.json ml/
 COPY ml/multihorizon/__init__.py ml/multihorizon/data.py ml/multihorizon/features.py ml/multihorizon/registry.py ml/multihorizon/live.py ml/multihorizon/models.py ml/multihorizon/objective_features.py ml/multihorizon/objective_registry.py ml/multihorizon/objective_live.py ml/multihorizon/objective_models.py ml/multihorizon/objective_statistics.py ml/multihorizon/
 COPY deploy/ec2/artifacts.py deploy/ec2/artifacts.py
