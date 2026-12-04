@@ -2,6 +2,8 @@
 
 Status: review implementation on `feature/serverless-aws`, 4 December 2026. This replaces the continuous-inference migration strategy. The purpose is a publicly accessible recruiter demo with minimal idle cost. Nothing has been deployed, merged or removed; production EC2 and DNS remain unchanged.
 
+Authenticated [account inspection](SERVERLESS_AWS_ACCOUNT_REPORT.md) now blocks execution: the account is FREE/ACTIVE and excluded from CloudFront flat-rate plans; Lambda quota 10 cannot support the template's reservation while leaving 100 unreserved; the inspection user has ReadOnlyAccess and selected regional/organization-policy denies. The architecture below is the proposed target, not a deployable configuration for the current account mode. No account-plan, quota, IAM or infrastructure change was made.
+
 ## Final architecture
 
 ```mermaid
@@ -73,7 +75,8 @@ Validation and exact commands are in [deployment](SERVERLESS_DEPLOYMENT.md); cal
 | Historical expiry labels and separate live contracts | Passed in API and production-browser regressions |
 | No continuous compute/schedules/ECS in target | Passed structural checks; inference disabled by default |
 | Private frontend/OAC/Free subscription/edge functions | Passed offline checks and regional lint; AWS activation not executed |
-| CloudFront Free eligibility and ACTIVE subscription | Open: account history/quotas, supported configuration and actual activation must be checked |
+| CloudFront Free eligibility and ACTIVE subscription | Blocked: inspected AWS account is FREE/ACTIVE; subscription listing denied; no activation attempted |
+| Lambda concurrency and deployment identity | Blocked: quota 10 versus reserved API 3 / unreserved minimum 100; read-only user cannot deploy; selected us-east-1 actions explicitly denied |
 | AWS API, Binance reachability, S3 permissions and effective IAM | Open: isolated cloud smoke, negative-role tests and Access Analyzer required |
 | Optional Lambda timing/image scans | Open if inference is enabled; source parity/container feasibility already measured |
 | DNS/certificate/domain cutover | Not performed; requires separate review and authorization |

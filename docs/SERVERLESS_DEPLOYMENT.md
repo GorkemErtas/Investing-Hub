@@ -4,6 +4,8 @@ Review-only delivery, 4 December 2026. Current production `https://investinghub.
 
 Complete the [account preflight](SERVERLESS_AWS_PREFLIGHT.md) first. It records the current access/eligibility blockers, account guard, exact isolated-dev parameters and custom-domain CAA finding. This runbook does not establish that the account is ready.
 
+The [authenticated account report](SERVERLESS_AWS_ACCOUNT_REPORT.md) now establishes execution blockers: AWS Free account mode is excluded from CloudFront flat-rate plans, Lambda quota 10 conflicts with the API reservation, and the inspection identity is read-only with selected regional/organization-policy denies. Commands below remain preparation for a later approved operation after these issues and missing SAM tooling are resolved. No account upgrade, policy edit or quota request is authorized by this report.
+
 ## 1. Local validation and release artifacts
 
 Use Node 24 for release validation, Python 3.13, PowerShell 7.3+, current AWS CLI v2/SAM and Linux Docker. Keep credentials out of source. Use a separate cloud Python environment; do not rewrite the research environment's dependency versions. Existing unit tests use disposable synthetic fixtures and do not retrain selected models.
