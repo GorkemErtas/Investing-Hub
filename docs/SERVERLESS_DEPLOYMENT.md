@@ -2,6 +2,8 @@
 
 Review-only delivery, 4 December 2026. Current production `https://investinghub.gorkemertas.com` remains on EC2. This task does not deploy, modify DNS, stop/delete AWS resources or merge PR #12. Cloud commands below are exact instructions for a separately reviewed and authorized operation, not commands executed during this task.
 
+Complete the [account preflight](SERVERLESS_AWS_PREFLIGHT.md) first. It records the current access/eligibility blockers, account guard, exact isolated-dev parameters and custom-domain CAA finding. This runbook does not establish that the account is ready.
+
 ## 1. Local validation and release artifacts
 
 Use Node 24 for release validation, Python 3.13, PowerShell 7.3+, current AWS CLI v2/SAM and Linux Docker. Keep credentials out of source. Use a separate cloud Python environment; do not rewrite the research environment's dependency versions. Existing unit tests use disposable synthetic fixtures and do not retrain selected models.
@@ -22,6 +24,7 @@ npm run test:browser -w webapp -- --config playwright.portfolio.config.ts
 python -m venv .serverless/venv
 .serverless/venv/Scripts/python.exe -m pip install -r deploy/serverless/requirements-benchmark.txt cfn-lint==1.61.0 pyyaml==6.0.4
 .serverless/venv/Scripts/python.exe -m unittest discover -s ml -p test_serverless.py -v
+.serverless/venv/Scripts/python.exe -m unittest discover -s ml -p test_aws_preflight.py -v
 .serverless/venv/Scripts/cfn-lint.exe deploy/serverless/template.yaml deploy/serverless/registry.yaml --regions eu-north-1
 .serverless/venv/Scripts/cfn-lint.exe deploy/serverless/frontend.yaml --regions us-east-1
 .serverless/venv/Scripts/python.exe deploy/serverless/check_security.py
@@ -57,13 +60,14 @@ Historical [Linux measurements](serverless/measurements-2026-12-04.json) are pre
 Require separate deployment authorization. Use a paid AWS account eligible for CloudFront Free, verify available subscription quota and historical-usage eligibility, and confirm the PricingPlanManager CloudFormation resource is supported. Do not silently choose a paid plan. New application resources must never import the production EC2 instance, its data, address, networking or DNS records. Keep the optional refresh disabled initially.
 
 ```powershell
-aws sts get-caller-identity
+$AwsProfile = 'investinghub-dev' # use the verified local profile and account guard from preflight
+$env:AWS_PROFILE = $AwsProfile
 $Region = 'eu-north-1'
 $Stage = 'dev'
 $Stack = "investinghub-portfolio-$Stage"
 $FrontStack = "investinghub-portfolio-web-$Stage"
 $Pin = (Get-FileHash .serverless/models-release/manifest.json -Algorithm SHA256).Hash.ToLowerInvariant()
-$Origins = 'https://investinghub.gorkemertas.com,https://preview.invalid'
+$Origins = 'https://preview.invalid'
 Push-Location deploy/serverless
 sam deploy --template-file template.yaml --config-file samconfig.toml --config-env $Stage --stack-name $Stack --no-execute-changeset --parameter-overrides "Environment=$Stage" "AllowedOrigins=$Origins" "ModelManifestSha256=$Pin" 'EnableInference=false'
 Pop-Location
@@ -78,7 +82,7 @@ aws cloudformation describe-change-set --region $Region --stack-name $Stack --ch
 Require only new API/storage/log/IAM resources and no EC2/ECS/Scheduler/DNS resource. A reviewed deployer can then execute that specific change set:
 
 ```powershell
-aws cloudformation execute-change-set --region $Region --stack-name $Stack --change-set-name <RETURNED_CHANGE_SET>
+aws cloudformation execute-change-set --region $Region --stack-name $Stack --change-set-name <RETURNED_CHANGE_SET> --disable-rollback
 aws cloudformation wait stack-create-complete --region $Region --stack-name $Stack
 $Outputs = (aws cloudformation describe-stacks --region $Region --stack-name $Stack | ConvertFrom-Json).Stacks[0].Outputs
 $Bucket = ($Outputs | Where-Object OutputKey -EQ PublicationBucket).OutputValue
@@ -104,7 +108,7 @@ aws cloudformation describe-change-set --region us-east-1 --stack-name $FrontSta
 Review the private S3/OAC/distribution, dedicated functions/WAF and **FREE** subscription. WAF exists before subscription activation; any failed activation needs immediate review because standalone WAF/distribution usage may be billed. After the separate change-set approval:
 
 ```powershell
-aws cloudformation execute-change-set --region us-east-1 --stack-name $FrontStack --change-set-name portfolio-preview
+aws cloudformation execute-change-set --region us-east-1 --stack-name $FrontStack --change-set-name portfolio-preview --disable-rollback
 aws cloudformation wait stack-create-complete --region us-east-1 --stack-name $FrontStack
 $FrontOutputs = (aws cloudformation describe-stacks --region us-east-1 --stack-name $FrontStack | ConvertFrom-Json).Stacks[0].Outputs
 $Website = ($FrontOutputs | Where-Object OutputKey -EQ WebsiteBucket).OutputValue
