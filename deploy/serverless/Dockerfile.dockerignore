@@ -4,6 +4,8 @@
 !ml/
 !ml/*.py
 !ml/config.json
+!ml/reviews/
+!ml/reviews/historical_price_movements.json
 !ml/requirements-inference.txt
 !ml/multihorizon/
 !ml/multihorizon/*.py

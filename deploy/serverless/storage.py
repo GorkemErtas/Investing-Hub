@@ -49,29 +49,37 @@ class Job:
         self.objects, self.kind, self.slot, self.clock = objects, kind, slot, clock
         self.key = f'publications/{kind}/current.json'
         self.lease_seconds, self.etag, self.prior = lease_seconds, None, None
+        self.claim, self.until = None, None
 
     def acquire(self):
         found = self.objects.get(self.key, 16384)
         prior = json.loads(found[0]) if found else {}
-        if self.slot <= prior.get('slot', '') or (prior.get('lease') or {}).get('until', 0) > self.clock():
+        lease = prior.get('lease') or {}
+        high_water = max(prior.get('attemptedSlot', ''), prior.get('slot', ''), lease.get('slot', ''))
+        if (self.slot <= prior.get('slot', '') or self.slot < high_water or
+                lease.get('until', 0) > self.clock()):
             return False
-        claim = {**prior, 'lease': {'owner': uuid4().hex, 'slot': self.slot,
-                                  'until': self.clock()+self.lease_seconds}}
+        self.until = self.clock()+self.lease_seconds
+        claim = {**prior, 'attemptedSlot': self.slot,
+                 'lease': {'owner': uuid4().hex, 'slot': self.slot, 'until': self.until}}
         self.etag = self.objects.put(self.key, encode(claim), found[1] if found else None)
-        self.prior = prior
+        self.prior, self.claim = prior, claim
         return bool(self.etag)
 
     def commit(self, generation):
         if not self.etag:
             raise ValueError('job_not_acquired')
-        result = self.objects.put(self.key, encode({'slot': self.slot, 'lease': None, 'generation': generation}), self.etag)
+        if self.clock() >= self.until:
+            raise ValueError('job_lease_expired')
+        result = self.objects.put(self.key, encode({'slot': self.slot, 'attemptedSlot': self.slot,
+                                  'lease': None, 'generation': generation}), self.etag)
         if not result:
             raise ValueError('job_fence_lost')
         self.etag = None
 
     def release(self):
         if self.etag:
-            self.objects.put(self.key, encode({**self.prior, 'lease': None}), self.etag)
+            self.objects.put(self.key, encode({**self.claim, 'lease': None}), self.etag)
             self.etag = None
 
     def immutable(self, name, raw):

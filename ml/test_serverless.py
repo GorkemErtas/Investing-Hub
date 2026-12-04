@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
@@ -41,6 +42,195 @@ class MemoryObjects:
 
 
 class ServerlessTests(unittest.TestCase):
+    def test_cost_projection_keeps_hobby_limits_and_shared_allowances_visible(self):
+        from deploy.serverless.costs import estimate, duration_seconds
+        self.assertAlmostEqual(duration_seconds(13000, 9000), 9.04)
+        limited = estimate(100000, architecture='A', inference_seconds=10)
+        self.assertFalse(limited['hobbyFitsModeledQuota'])
+        self.assertIsNone(limited['usableTotal'])
+        self.assertEqual(limited['lines']['Frontend hosting fee'], 0)
+        gross = estimate(1000, architecture='C', inference_seconds=10)
+        unused = estimate(1000, architecture='C', inference_seconds=10, shared_allowances=True)
+        self.assertGreater(gross['total'], unused['total'])
+        self.assertGreater(unused['lines']['Lambda compute'], 0)  # 864k GB-s exceeds 400k
+        self.assertGreater(unused['lines']['S3 requests'], 0)
+        self.assertGreater(unused['lines']['Fargate daily'], 0)
+        self.assertEqual(unused['lines']['CloudFront internet transfer'], 0)
+        self.assertAlmostEqual(estimate(1000, architecture='B', inference_seconds=10)['total'],
+                         estimate(1000, architecture='A', inference_seconds=10)['total']+20)
+
+    def test_prefetch_is_bounded_and_does_not_mask_provider_failure(self):
+        from deploy.serverless.prefetch import prefetch
+        from multihorizon.data import SYMBOLS
+        active, peak, lock, called = 0, 0, threading.Lock(), []
+        class Provider:
+            def candles(self, symbol):
+                nonlocal active, peak
+                with lock:
+                    active += 1; peak = max(peak, active); called.append(symbol)
+                try:
+                    time.sleep(.02)
+                    if symbol == SYMBOLS[0]: raise ValueError('provider_unavailable')
+                    return None
+                finally:
+                    with lock: active -= 1
+        result = prefetch(Provider())
+        self.assertEqual(set(called), set(SYMBOLS))
+        self.assertEqual(result.count(False), 1)
+        self.assertLessEqual(peak, 4)
+        self.assertGreater(peak, 1)
+        with self.assertRaises(ValueError): prefetch(Provider(), ['UNSUPPORTED'])
+
+    def test_parallel_provider_preserves_completed_rows_and_stale_rejection(self):
+        import pandas as pd
+        from urllib.parse import parse_qs, urlparse
+        from test_multihorizon_data import candles
+        from multihorizon.live import BinanceMinutes
+        from multihorizon.data import SYMBOLS
+        from deploy.serverless.prefetch import ConcurrentBinanceMinutes, prefetch
+        frame = candles(1537)
+        frame['open_time'] //= 1000; frame['close_time'] //= 1000
+        raw = frame.values.tolist()
+        now = [int(frame.close_time.iloc[-1])+1000]
+        def request(url, **_kwargs):
+            parameters = parse_qs(urlparse(url).query)
+            end = int(parameters.get('endTime', ['9999999999999'])[0])
+            values = [row for row in raw if row[0] <= end][-int(parameters['limit'][0]):]
+            return io.BytesIO(json.dumps(values).encode())
+        serial = BinanceMinutes(request=request, clock=lambda: now[0], history_size=1536)
+        parallel = ConcurrentBinanceMinutes(request=request, clock=lambda: now[0], history_size=1536)
+        self.assertTrue(all(prefetch(parallel)))
+        for symbol in SYMBOLS:
+            left, left_time = serial.candles(symbol)
+            right, right_time = parallel.candles(symbol)
+            pd.testing.assert_frame_equal(left, right)
+            self.assertEqual(left_time, right_time)
+        now[0] += 90001
+        for provider in (serial, parallel):
+            with self.assertRaisesRegex(ValueError, 'stale_or_short'):
+                provider.candles(SYMBOLS[0])
+
+    def test_parallel_backoffs_never_shorten_a_longer_retry_after(self):
+        from deploy.serverless.prefetch import ConcurrentBinanceMinutes
+        provider = ConcurrentBinanceMinutes()
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(lambda value: setattr(provider, 'blocked_until', value), [120, 60, 100, 30]))
+        self.assertEqual(provider.blocked_until, 120)
+
+    def test_parity_comparison_checks_every_field_and_reports_float_drift(self):
+        from deploy.serverless.container_probe import compare
+        result = compare({'model': 'selected', 'probability': .2+1e-16}, {'model': 'selected', 'probability': .2})
+        self.assertEqual(result['fields'], 2)
+        self.assertEqual(result['exactDifferences'], 1)
+        self.assertEqual(len(result['floatExamples']), 1)
+        for actual in ({'model': 'unselected', 'probability': .2}, {'model': 'selected', 'probability': .2001},
+                       {'model': 'selected'}, {'model': 'selected', 'probability': float('nan')}):
+            with self.assertRaises(ValueError):
+                compare(actual, {'model': 'selected', 'probability': .2})
+
+    @unittest.skipUnless(importlib.util.find_spec('yaml'), 'Serverless IAM checks require PyYAML')
+    def test_resolved_iam_matrix_and_conditional_write_enforcement(self):
+        import yaml
+        from deploy.serverless.check_security import CloudFormationLoader
+        from deploy.serverless.policy_matrix import audit, decision, VALUES
+        template = yaml.load((Path(__file__).resolve().parents[1]/'deploy/serverless/template.yaml').read_text(), Loader=CloudFormationLoader)
+        self.assertEqual(audit(template)['passed'], 54)
+        # A broadened API object permission or removal of the immutable-object
+        # condition must break the semantic matrix, not merely a text snapshot.
+        import copy
+        broken = copy.deepcopy(template)
+        rows = broken['Resources']['ApiRole']['Properties']['Policies'][0]['PolicyDocument']['Statement']
+        rows.append({'Effect': 'Allow', 'Action': 's3:GetObject', 'Resource': VALUES['Publications.Arn']+'/*'})
+        with self.assertRaises(AssertionError):
+            audit(broken)
+        broken = copy.deepcopy(template)
+        broken['Resources']['BucketPolicy']['Properties']['PolicyDocument']['Statement'] = []
+        with self.assertRaises(AssertionError):
+            audit(broken)
+    def test_failed_newer_slot_cannot_be_replaced_by_an_older_event(self):
+        for release in (True, False):
+            objects = MemoryObjects()
+            now = [100]
+            newer = Job(objects, 'daily', '2026-12-04T01:00:00Z', 10, lambda: now[0])
+            self.assertTrue(newer.acquire())
+            if release:
+                newer.release()
+            now[0] = 111
+            older = Job(objects, 'daily', '2026-12-04T00:59:00Z', 10, lambda: now[0])
+            self.assertFalse(older.acquire())
+            retry = Job(objects, 'daily', '2026-12-04T01:00:00Z', 10, lambda: now[0])
+            self.assertTrue(retry.acquire())
+            retry.commit({'recovered': True})
+
+    def test_expired_owner_cannot_publish_even_without_a_takeover(self):
+        objects, clock = MemoryObjects(), [100]
+        job = Job(objects, 'minute', '001', 10, lambda: clock[0])
+        self.assertTrue(job.acquire())
+        clock[0] = 110
+        with self.assertRaisesRegex(ValueError, 'lease_expired'):
+            job.commit({'expired': True})
+
+    def test_both_minute_formats_are_atomic_through_interruption_and_recovery(self):
+        for failure in ('forecasts-v2.json', 'objective-forecasts.json', 'current.json'):
+            objects = MemoryObjects()
+            original = Job(objects, 'minute', '001', 85, lambda: 100)
+            self.assertTrue(original.acquire())
+            def values(label):
+                return [{'version': 'forecast-publication-v2', 'tag': label},
+                        {'version': 'objective-publication-v3', 'tag': label}]
+            runtime.publish_minute(original, values('original'), 'a'*64)
+            old_generation = json.loads(objects.get(original.key)[0])['generation']
+            interrupted = Job(objects, 'minute', '002', 85, lambda: 101)
+            self.assertTrue(interrupted.acquire())
+            put = objects.put
+            def fail(key, raw, etag=None):
+                self.assertEqual(json.loads(objects.get(original.key)[0])['generation'], old_generation)
+                if key.endswith(failure):
+                    raise OSError('simulated_interruption')
+                return put(key, raw, etag)
+            with patch.object(objects, 'put', side_effect=fail):
+                with self.assertRaises(OSError):
+                    runtime.publish_minute(interrupted, values('incomplete'), 'a'*64)
+            interrupted.release()
+            self.assertEqual(json.loads(objects.get(original.key)[0])['generation'], old_generation)
+            recovered = Job(objects, 'minute', '002', 85, lambda: 102)
+            self.assertTrue(recovered.acquire())
+            runtime.publish_minute(recovered, values('recovered'), 'a'*64)
+            generation = json.loads(objects.get(original.key)[0])['generation']
+            self.assertEqual(set(generation['publications']), {'forecasts-v2', 'objective-forecasts'})
+            for ref in generation['publications'].values():
+                raw = objects.get(ref['key'])[0]
+                self.assertEqual(sha(raw), ref['sha256'])
+                self.assertEqual(envelope(raw)['tag'], 'recovered')
+
+    def test_incomplete_minute_cycle_cannot_replace_a_complete_generation(self):
+        objects = MemoryObjects()
+        job = Job(objects, 'minute', '001', 85, lambda: 100)
+        self.assertTrue(job.acquire())
+        with self.assertRaisesRegex(ValueError, 'both_minute'):
+            runtime.publish_minute(job, [{'version': 'forecast-publication-v2'}], 'a'*64)
+        self.assertNotIn('generation', json.loads(objects.get(job.key)[0]))
+
+    def test_daily_state_rejects_foreign_key_damage_and_unselected_models(self):
+        with tempfile.TemporaryDirectory() as temp:
+            database = Path(temp)/'state.sqlite3'
+            connection = sqlite3.connect(database)
+            connection.executescript('CREATE TABLE models (id TEXT); CREATE TABLE parents (id INTEGER PRIMARY KEY);'
+                                     'CREATE TABLE children (parent INTEGER REFERENCES parents(id)); PRAGMA user_version=1;')
+            connection.executemany('INSERT INTO models VALUES (?)', [(str(i),) for i in range(8)])
+            connection.commit()
+            expected = [{'id': str(i)} for i in range(8)]
+            with patch.object(runtime, 'daily_models', return_value=expected):
+                runtime.verify_daily_state(database, expected)
+                connection.execute("INSERT INTO models VALUES ('unselected')"); connection.commit()
+                with self.assertRaisesRegex(ValueError, 'unselected_daily'):
+                    runtime.verify_daily_state(database, expected)
+                connection.execute("DELETE FROM models WHERE id='unselected'")
+                connection.execute('INSERT INTO children VALUES (999)'); connection.commit()
+                with self.assertRaisesRegex(ValueError, 'foreign_key'):
+                    runtime.verify_daily_state(database, expected)
+            connection.close()
+
     def test_allowlisted_image_sources_import_without_host_checkout_fallback(self):
         repository = Path(__file__).resolve().parents[1]
         dockerfile = (repository/'deploy/serverless/Dockerfile').read_text()
@@ -59,6 +249,7 @@ class ServerlessTests(unittest.TestCase):
             program = f"import sys; sys.path[:0] = [{str(root)!r}, {str(root/'ml')!r}]; " \
                       "from deploy.serverless.runtime import lambda_handler, daily; " \
                       "from pipeline import run; from common import load_config; " \
+                      "from anomaly_reviews import load_policy; load_policy(); " \
                       "assert len(load_config()['symbols']) == 8"
             result = subprocess.run([sys.executable, '-I', '-c', program], capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)

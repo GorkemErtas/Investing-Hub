@@ -125,6 +125,66 @@ function event(
 const context = () => ({ callbackWaitsForEmptyEventLoop: true }) as Context;
 
 describe("Lambda HTTP API contracts", () => {
+  it("uses gateway IPv6 subnet identity across instances and rejects invalid source IPs", async () => {
+    const objects = new MemoryObjects();
+    const invoke = createLambdaAdapter(
+      createApp(config, undefined, undefined, undefined, undefined, undefined, {
+        rateLimitStore: new S3RateLimitStore(objects),
+      }),
+    );
+    for (const ip of ["2001:db8:1234:5600::1", "2001:db8:1234:56ff::2"]) {
+      expect(
+        (
+          await invoke(
+            event("/api/capabilities", ip, {
+              "X-Real-Ip": "192.0.2.1",
+              "X-Forwarded-For": "192.0.2.2",
+            }),
+            context(),
+          )
+        ).statusCode,
+      ).toBe(200);
+    }
+    expect(objects.values.size).toBe(1);
+    expect(
+      (
+        await invoke(
+          event("/api/capabilities", "2001:db8:1234:5700::1"),
+          context(),
+        )
+      ).statusCode,
+    ).toBe(200);
+    expect(objects.values.size).toBe(2);
+    expect(() =>
+      invoke(event("/api/capabilities", "not-an-ip"), context()),
+    ).toThrow();
+  });
+
+  it("fails closed on distributed-limit storage outages without calling market providers", async () => {
+    const objects = new MemoryObjects();
+    objects.get = async () => {
+      throw Error("simulated S3 outage");
+    };
+    const market = { markets: vi.fn(), candles: vi.fn() };
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const invoke = createLambdaAdapter(
+        createApp(config, market, undefined, undefined, undefined, undefined, {
+          rateLimitStore: new S3RateLimitStore(objects),
+        }),
+      );
+      const result = await invoke(event("/api/markets"), context());
+      expect(result.statusCode).toBe(500);
+      expect(JSON.parse(result.body).error.code).toBe("INTERNAL_ERROR");
+      expect(result.body).not.toContain("S3 outage");
+      expect(market.markets).not.toHaveBeenCalled();
+      expect((await invoke(event("/api/health"), context())).statusCode).toBe(
+        200,
+      );
+    } finally {
+      log.mockRestore();
+    }
+  });
   it("preserves routes, errors, CORS, headers, readiness and guest capabilities", async () => {
     const market = {
       markets: vi.fn(async () => ({ data: [] })),
@@ -226,6 +286,83 @@ describe("Lambda HTTP API contracts", () => {
 });
 
 describe("S3 publication integrity and freshness", () => {
+  it("rejects expired targets, stale inputs under fresh heads, and future publications in both formats", async () => {
+    const generated = objectiveTestNow;
+    for (const price of [true, false]) {
+      for (const scenario of ["target", "source", "future"]) {
+        const objects = new MemoryObjects();
+        const now =
+          generated +
+          (scenario === "target" ? 60000 : scenario === "source" ? 90001 : 0);
+        const publication = {
+          version: price
+            ? "forecast-publication-v2"
+            : "objective-publication-v3",
+          generatedAt: new Date(
+            scenario === "source"
+              ? now
+              : scenario === "future"
+                ? now + 1
+                : generated,
+          ).toISOString(),
+          forecasts: assets.flatMap((a) =>
+            forecastHorizonSchema.options.map((h) =>
+              h === "1M"
+                ? (price ? unavailableForecast : unavailableObjectives)(
+                    a.symbol,
+                    h,
+                    generated,
+                    "monthly_insufficient_independent_outcomes",
+                  )
+                : (price ? forecastFixture : objectiveFixture)(
+                    a.symbol,
+                    h,
+                    generated,
+                  ),
+            ),
+          ),
+        };
+        const name = price ? "forecasts-v2" : "objective-forecasts";
+        publish(objects, "minute", name, publication);
+        const reader = price
+          ? createForecastReader(
+              config,
+              () => now,
+              createPublicationLoader(
+                objects,
+                "minute",
+                name,
+                forecastPublicationSchema,
+                pin,
+              ),
+            )
+          : createObjectiveReader(
+              config,
+              () => now,
+              createPublicationLoader(
+                objects,
+                "minute",
+                name,
+                objectivePublicationSchema,
+                pin,
+              ),
+            );
+        const result = await reader.read(
+          "BTCUSDT",
+          scenario === "target" ? "1m" : "1h",
+        );
+        expect(result).toMatchObject(
+          price
+            ? { status: "unavailable", predictedPrice: null }
+            : {
+                direction: { status: "unavailable", probabilities: null },
+                volatility: { status: "unavailable", expectedVolatility: null },
+              },
+        );
+        expect(result.stale).toBe(true);
+      }
+    }
+  });
   it("uses SDK preconditions and bounded streams, and fails closed on access denial", async () => {
     const send = vi.spyOn(S3Client.prototype, "send");
     const store = createS3Objects("offline-test-bucket");

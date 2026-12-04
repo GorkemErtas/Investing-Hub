@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT/'ml'))
 from deploy.serverless.storage import Job, Objects, encode, envelope, sha
 from deploy.serverless.inference import minute_cycle
+from deploy.serverless.prefetch import create_provider, prefetch
 from deploy.ec2.artifacts import POLICY, daily_models, selected_files
 
 
@@ -70,11 +71,39 @@ def scheduled_slot(value, max_age):
     return stamp.astimezone(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
 
 
+def publish_minute(job, values, model_pin):
+    from common import canonical
+    expected = ('forecast-publication-v2', 'objective-publication-v3')
+    if len(values) != 2 or tuple(value.get('version') for value in values) != expected:
+        raise ValueError('both_minute_publications_required')
+    publications = {}
+    for name, value in zip(('forecasts-v2', 'objective-forecasts'), values):
+        payload = canonical(value)
+        if len(payload.encode()) > 2*1024*1024:
+            raise ValueError('publication_too_large')
+        raw = encode({'payload': payload, 'sha256': sha(payload.encode())})
+        envelope(raw)
+        publications[name] = job.immutable(name+'.json', raw)
+    # Neither format becomes visible before both immutable writes complete.
+    job.commit({'modelManifestSha256': model_pin, 'publications': publications})
+
+
+def verify_daily_state(database, expected):
+    from store import Store
+    if daily_models(database) != expected:
+        raise ValueError('daily_selected_models_changed')
+    reader = Store.readonly(database)
+    try:
+        if reader.db.execute('PRAGMA foreign_key_check').fetchall():
+            raise ValueError('daily_state_foreign_key_integrity')
+        if reader.db.execute('SELECT COUNT(*) FROM models').fetchone()[0] != len(expected):
+            raise ValueError('unselected_daily_models_in_state')
+    finally:
+        reader.close()
+
+
 def lambda_handler(event, context):
     import resource
-    from multihorizon.live import BinanceMinutes
-    from multihorizon.objective_features import OBJECTIVE_HISTORY
-    from common import canonical
     cold_start = not getattr(lambda_handler, 'started', False)
     lambda_handler.started = True
     started = time.perf_counter()
@@ -87,15 +116,10 @@ def lambda_handler(event, context):
         directory = Path(tempfile.gettempdir())/('ih-models-'+pin())
         directory.mkdir(parents=True, exist_ok=True)
         materialize(store, directory)
-        values = minute_cycle(directory/'local', BinanceMinutes(history_size=OBJECTIVE_HISTORY), lambda: int(time.time()*1000))
-        publications = {}
-        for name, value in zip(('forecasts-v2', 'objective-forecasts'), values):
-            payload = canonical(value)
-            raw = encode({'payload': payload, 'sha256': sha(payload.encode())})
-            envelope(raw)
-            publications[name] = job.immutable(name+'.json', raw)
-        # Both versions become visible through one conditional pointer update.
-        job.commit({'modelManifestSha256': pin(), 'publications': publications})
+        provider = create_provider()
+        prefetch(provider)
+        values = minute_cycle(directory/'local', provider, lambda: int(time.time()*1000))
+        publish_minute(job, values, pin())
         result = {'status': 'published', 'elapsedMs': (time.perf_counter()-started)*1000,
                   'coldStart': cold_start, 'processPeakRssMiB': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,
                   'requestId': getattr(context, 'aws_request_id', None), 'scheduledAt': slot,
@@ -135,8 +159,7 @@ def daily(scheduled_at):
                     raise ValueError('daily_state_checksum')
                 (directory/'daily-state.sqlite3').write_bytes(snapshot[0])
             database, output = directory/'daily-state.sqlite3', directory/'predictions.json'
-            if daily_models(database) != manifest['dailyModels']:
-                raise ValueError('daily_selected_models_changed')
+            verify_daily_state(database, manifest['dailyModels'])
             args = Namespace(db=database, output=output, symbol=None, config=ROOT/'ml/config.json',
                              log_directory=directory/'logs')
             run_daily(args, run, clock=utc_ms)
@@ -145,8 +168,7 @@ def daily(scheduled_at):
                 verify_predictions(reader, database, output, utc_ms())
             finally:
                 reader.close()
-            if daily_models(database) != manifest['dailyModels']:
-                raise ValueError('daily_selected_models_changed')
+            verify_daily_state(database, manifest['dailyModels'])
             raw = output.read_bytes()
             report = envelope(raw)
             generation = {'modelManifestSha256': pin(), 'registry': report['registry'],

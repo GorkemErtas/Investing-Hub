@@ -11,6 +11,10 @@ Parameters:
   ModelManifestSha256:
     Type: String
     AllowedPattern: "[a-f0-9]{64}"
+  MinuteMemoryMb:
+    Type: Number
+    Default: 2048
+    AllowedValues: [1024, 1536, 2048]
   InferenceImageUri:
     Type: String
     AllowedPattern: '[0-9]{12}\.dkr\.ecr\.eu-north-1\.amazonaws\.com/investinghub-serverless-(dev|prod)@sha256:[a-f0-9]{64}'
@@ -70,8 +74,16 @@ Resources:
           - Effect: Deny
             Principal: "*"
             Action: s3:PutObject
-            Resource: !Sub "${Publications.Arn}/models/*"
+            Resource:
+              - !Sub "${Publications.Arn}/models/*"
+              - !Sub "${Publications.Arn}/publications/*/generations/*"
             Condition: { "Null": { "s3:if-none-match": "true" } }
+          - Effect: Deny
+            Principal: "*"
+            Action: s3:PutObject
+            Resource: !Sub "${Publications.Arn}/publications/*/current.json"
+            Condition:
+              { "Null": { "s3:if-none-match": "true", "s3:if-match": "true" } }
   ApiLogs:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -106,7 +118,12 @@ Resources:
                 Resource: !GetAtt Publications.Arn
               - Effect: Allow
                 Action: s3:GetObject
-                Resource: !Sub "${Publications.Arn}/publications/*"
+                Resource:
+                  - !Sub "${Publications.Arn}/publications/minute/current.json"
+                  - !Sub "${Publications.Arn}/publications/daily/current.json"
+                  - !Sub "${Publications.Arn}/publications/minute/generations/*/forecasts-v2.json"
+                  - !Sub "${Publications.Arn}/publications/minute/generations/*/objective-forecasts.json"
+                  - !Sub "${Publications.Arn}/publications/daily/generations/*/predictions.json"
               - Effect: Allow
                 Action: [s3:GetObject, s3:PutObject]
                 Resource: !Sub "${Publications.Arn}/limits/public/*"
@@ -170,7 +187,9 @@ Resources:
                 Resource: !GetAtt Publications.Arn
               - Effect: Allow
                 Action: s3:GetObject
-                Resource: !Sub "${Publications.Arn}/models/${ModelManifestSha256}/*"
+                Resource:
+                  - !Sub "${Publications.Arn}/models/${ModelManifestSha256}/manifest.json"
+                  - !Sub "${Publications.Arn}/models/${ModelManifestSha256}/local/*"
               - Effect: Allow
                 Action: [s3:GetObject, s3:PutObject]
                 Resource: !Sub "${Publications.Arn}/publications/minute/*"
@@ -185,7 +204,7 @@ Resources:
       PackageType: Image
       ImageUri: !Ref InferenceImageUri
       Architectures: [x86_64]
-      MemorySize: 2048
+      MemorySize: !Ref MinuteMemoryMb
       EphemeralStorage: { Size: 1024 }
       Timeout: 80
       ReservedConcurrentExecutions: 1

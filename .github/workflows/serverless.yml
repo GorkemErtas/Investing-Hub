@@ -23,6 +23,7 @@ jobs:
       - run: python -m unittest discover -s ml -p test_serverless.py -v
       - run: cfn-lint deploy/serverless/template.yaml deploy/serverless/registry.yaml --regions eu-north-1
       - run: python deploy/serverless/check_security.py
+      - run: python -m deploy.serverless.policy_matrix
       - run: docker build --platform linux/amd64 -f deploy/serverless/Dockerfile -t investinghub-serverless:test .
       - name: Import both inference entry points without network or models
-        run: docker run --rm --network none --entrypoint python investinghub-serverless:test -c "from deploy.serverless.runtime import lambda_handler, daily; print('inference imports passed')"
+        run: docker run --rm --network none --entrypoint python investinghub-serverless:test -c "from deploy.serverless.runtime import lambda_handler, daily; from anomaly_reviews import load_policy; load_policy(); print('inference imports and historical anomaly policy passed')"

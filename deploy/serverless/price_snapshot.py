@@ -12,12 +12,14 @@ SERVICES = {
     'AmazonCloudWatch': r'(DataProcessing-Bytes$|TimedStorage-ByteHrs$)',
     'AmazonECS': r'(Fargate-vCPU-Hours:perCPU$|Fargate-GB-Hours$)',
     'AmazonECR': r'(TimedStorage-ByteHrs$)',
+    'AmazonCloudFront': r'^(EU-DataTransfer-Out-Bytes|EU-Requests-Tier2-HTTPS)$',
 }
 
 
 def fetch(item):
     service, pattern = item
-    url = f'https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/{service}/current/eu-north-1/index.json'
+    region_path = '' if service == 'AmazonCloudFront' else 'eu-north-1/'
+    url = f'https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/{service}/current/{region_path}index.json'
     with urlopen(url, timeout=30) as response:
         data = json.load(response)
     result = []
