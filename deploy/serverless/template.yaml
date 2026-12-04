@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: Isolated Investing Hub guest migration; no existing EC2 or DNS resources
+Description: Portfolio demo API and optional operator refresh; no schedules, ECS, EC2 or DNS
 Parameters:
   Environment:
     Type: String
@@ -13,28 +13,23 @@ Parameters:
     AllowedPattern: "[a-f0-9]{64}"
   MinuteMemoryMb:
     Type: Number
-    Default: 2048
+    Default: 1024
     AllowedValues: [1024, 1536, 2048]
   InferenceImageUri:
     Type: String
-    AllowedPattern: '[0-9]{12}\.dkr\.ecr\.eu-north-1\.amazonaws\.com/investinghub-serverless-(dev|prod)@sha256:[a-f0-9]{64}'
-  InferenceRepositoryArn:
-    Type: String
-    AllowedPattern: "arn:aws:ecr:eu-north-1:[0-9]{12}:repository/investinghub-serverless-(dev|prod)"
-  ScheduleState:
-    Type: String
-    Default: DISABLED
-    AllowedValues: [ENABLED, DISABLED]
-  EnableDaily:
+    Default: ""
+    AllowedPattern: '^$|[0-9]{12}\.dkr\.ecr\.eu-north-1\.amazonaws\.com/investinghub-serverless-(dev|prod)@sha256:[a-f0-9]{64}'
+  EnableInference:
     Type: String
     Default: "false"
     AllowedValues: ["true", "false"]
-  DailyVpcId:
-    Type: AWS::EC2::VPC::Id
-  DailySubnetIds:
-    Type: List<AWS::EC2::Subnet::Id>
 Conditions:
-  DailyEnabled: !Equals [!Ref EnableDaily, "true"]
+  InferenceEnabled: !Equals [!Ref EnableInference, "true"]
+Rules:
+  ImageRequiredForInference:
+    Assertions:
+      - Assert: !Or [!Equals [!Ref EnableInference, "false"], !Not [!Equals [!Ref InferenceImageUri, ""]]]
+        AssertDescription: Supply a verified immutable image digest when enabling operator inference
 Resources:
   Publications:
     Type: AWS::S3::Bucket
@@ -88,15 +83,16 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-api"
-      RetentionInDays: 14
+      RetentionInDays: 7
   MinuteLogs:
     Type: AWS::Logs::LogGroup
+    Condition: InferenceEnabled
     Properties:
-      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-minute"
-      RetentionInDays: 14
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-refresh"
+      RetentionInDays: 7
   GatewayLogs:
     Type: AWS::Logs::LogGroup
-    Properties: { RetentionInDays: 14 }
+    Properties: { RetentionInDays: 7 }
   ApiRole:
     Type: AWS::IAM::Role
     Properties:
@@ -135,8 +131,8 @@ Resources:
     Properties:
       StageName: "$default"
       DefaultRouteSettings:
-        ThrottlingBurstLimit: 20
-        ThrottlingRateLimit: 10
+        ThrottlingBurstLimit: 10
+        ThrottlingRateLimit: 5
       AccessLogSettings:
         DestinationArn: !GetAtt GatewayLogs.Arn
         Format: '{"requestId":"$context.requestId","status":"$context.status","latency":"$context.responseLatency","route":"$context.routeKey"}'
@@ -152,7 +148,7 @@ Resources:
       Handler: index.handler
       MemorySize: 512
       Timeout: 15
-      ReservedConcurrentExecutions: 10
+      ReservedConcurrentExecutions: 3
       Role: !GetAtt ApiRole.Arn
       Environment:
         Variables:
@@ -160,6 +156,7 @@ Resources:
           CORS_ORIGINS: !Ref AllowedOrigins
           PUBLICATION_BUCKET: !Ref Publications
           MODEL_MANIFEST_SHA256: !Ref ModelManifestSha256
+          PORTFOLIO_DEMO: "true"
       Events:
         ApiProxy:
           Type: HttpApi
@@ -170,6 +167,7 @@ Resources:
             PayloadFormatVersion: "2.0"
   MinuteRole:
     Type: AWS::IAM::Role
+    Condition: InferenceEnabled
     Properties:
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
@@ -198,9 +196,12 @@ Resources:
                 Resource: !GetAtt MinuteLogs.Arn
   MinuteFunction:
     Type: AWS::Serverless::Function
+    Condition: InferenceEnabled
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     DependsOn: MinuteLogs
     Properties:
-      FunctionName: !Sub "${AWS::StackName}-minute"
+      FunctionName: !Sub "${AWS::StackName}-refresh"
       PackageType: Image
       ImageUri: !Ref InferenceImageUri
       Architectures: [x86_64]
@@ -216,226 +217,11 @@ Resources:
         Variables:
           PUBLICATION_BUCKET: !Ref Publications
           MODEL_MANIFEST_SHA256: !Ref ModelManifestSha256
-  Schedules:
-    Type: AWS::Scheduler::ScheduleGroup
-    Properties:
-      Name: !Ref AWS::StackName
-  MinuteSchedulerRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Allow
-            Principal: { Service: scheduler.amazonaws.com }
-            Action: sts:AssumeRole
-            Condition:
-              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
-              ArnEquals: { aws:SourceArn: !GetAtt Schedules.Arn }
-      Policies:
-        - PolicyName: InvokeMinuteOnly
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action: lambda:InvokeFunction
-                Resource: !GetAtt MinuteFunction.Arn
-  MinuteSchedule:
-    Type: AWS::Scheduler::Schedule
-    Properties:
-      GroupName: !Ref Schedules
-      ScheduleExpression: rate(1 minute)
-      FlexibleTimeWindow: { Mode: "OFF" }
-      State: !Ref ScheduleState
-      Target:
-        Arn: !GetAtt MinuteFunction.Arn
-        RoleArn: !GetAtt MinuteSchedulerRole.Arn
-        Input: '{"scheduledAt":"<aws.scheduler.scheduled-time>"}'
-        RetryPolicy: { MaximumEventAgeInSeconds: 60, MaximumRetryAttempts: 0 }
-  DailyLogs:
-    Type: AWS::Logs::LogGroup
-    Condition: DailyEnabled
-    Properties: { RetentionInDays: 14 }
-  DailyCluster:
-    Type: AWS::ECS::Cluster
-    Condition: DailyEnabled
-  DailyNetwork:
-    Type: AWS::EC2::SecurityGroup
-    Condition: DailyEnabled
-    Properties:
-      GroupDescription: Finite daily inference; no ingress
-      VpcId: !Ref DailyVpcId
-      SecurityGroupEgress:
-        - IpProtocol: tcp
-          FromPort: 443
-          ToPort: 443
-          CidrIp: 0.0.0.0/0
-  DailyExecutionRole:
-    Type: AWS::IAM::Role
-    Condition: DailyEnabled
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Allow
-            Principal: { Service: ecs-tasks.amazonaws.com }
-            Action: sts:AssumeRole
-            Condition:
-              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
-              ArnLike:
-                {
-                  aws:SourceArn: !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*",
-                }
-      Policies:
-        - PolicyName: PullOneImageAndLog
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action: ecr:GetAuthorizationToken
-                Resource: "*"
-              - Effect: Allow
-                Action:
-                  [
-                    ecr:BatchCheckLayerAvailability,
-                    ecr:GetDownloadUrlForLayer,
-                    ecr:BatchGetImage,
-                  ]
-                Resource: !Ref InferenceRepositoryArn
-              - Effect: Allow
-                Action: [logs:CreateLogStream, logs:PutLogEvents]
-                Resource: !GetAtt DailyLogs.Arn
-  DailyRole:
-    Type: AWS::IAM::Role
-    Condition: DailyEnabled
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Allow
-            Principal: { Service: ecs-tasks.amazonaws.com }
-            Action: sts:AssumeRole
-            Condition:
-              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
-              ArnLike:
-                {
-                  aws:SourceArn: !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*",
-                }
-      Policies:
-        - PolicyName: SelectedDailyInferenceOnly
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action: s3:ListBucket
-                Resource: !GetAtt Publications.Arn
-              - Effect: Allow
-                Action: s3:GetObject
-                Resource: !Sub "${Publications.Arn}/models/${ModelManifestSha256}/*"
-              - Effect: Allow
-                Action: [s3:GetObject, s3:PutObject]
-                Resource: !Sub "${Publications.Arn}/publications/daily/*"
-  DailyTask:
-    Type: AWS::ECS::TaskDefinition
-    Condition: DailyEnabled
-    Properties:
-      Cpu: "1024"
-      Memory: "2048"
-      NetworkMode: awsvpc
-      RequiresCompatibilities: [FARGATE]
-      RuntimePlatform: { CpuArchitecture: X86_64, OperatingSystemFamily: LINUX }
-      ExecutionRoleArn: !GetAtt DailyExecutionRole.Arn
-      TaskRoleArn: !GetAtt DailyRole.Arn
-      ContainerDefinitions:
-        - Name: daily
-          Essential: true
-          Image: !Ref InferenceImageUri
-          EntryPoint: [python]
-          Command: ["-m", deploy.serverless.daily_task]
-          ReadonlyRootFilesystem: true
-          Environment:
-            - { Name: PUBLICATION_BUCKET, Value: !Ref Publications }
-            - { Name: MODEL_MANIFEST_SHA256, Value: !Ref ModelManifestSha256 }
-          MountPoints:
-            - { SourceVolume: scratch, ContainerPath: /tmp, ReadOnly: false }
-          LogConfiguration:
-            LogDriver: awslogs
-            Options:
-              awslogs-group: !Ref DailyLogs
-              awslogs-region: !Ref AWS::Region
-              awslogs-stream-prefix: daily
-      Volumes: [{ Name: scratch }]
-  DailySchedulerRole:
-    Type: AWS::IAM::Role
-    Condition: DailyEnabled
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Allow
-            Principal: { Service: scheduler.amazonaws.com }
-            Action: sts:AssumeRole
-            Condition:
-              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
-              ArnEquals: { aws:SourceArn: !GetAtt Schedules.Arn }
-      Policies:
-        - PolicyName: RunOneFiniteTask
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action: ecs:RunTask
-                Resource: !Ref DailyTask
-                Condition:
-                  { ArnEquals: { ecs:cluster: !GetAtt DailyCluster.Arn } }
-              - Effect: Allow
-                Action: iam:PassRole
-                Resource:
-                  [!GetAtt DailyRole.Arn, !GetAtt DailyExecutionRole.Arn]
-                Condition:
-                  {
-                    StringEquals:
-                      { iam:PassedToService: ecs-tasks.amazonaws.com },
-                  }
-  DailySchedule:
-    Type: AWS::Scheduler::Schedule
-    Condition: DailyEnabled
-    Properties:
-      GroupName: !Ref Schedules
-      ScheduleExpression: cron(15 0 * * ? *)
-      ScheduleExpressionTimezone: UTC
-      FlexibleTimeWindow: { Mode: "OFF" }
-      State: !Ref ScheduleState
-      Target:
-        Arn: !GetAtt DailyCluster.Arn
-        RoleArn: !GetAtt DailySchedulerRole.Arn
-        EcsParameters:
-          TaskDefinitionArn: !Ref DailyTask
-          LaunchType: FARGATE
-          TaskCount: 1
-          NetworkConfiguration:
-            AwsvpcConfiguration:
-              AssignPublicIp: ENABLED
-              Subnets: !Ref DailySubnetIds
-              SecurityGroups: [!Ref DailyNetwork]
-        Input: '{"containerOverrides":[{"name":"daily","environment":[{"name":"SCHEDULED_AT","value":"<aws.scheduler.scheduled-time>"}]}]}'
-        RetryPolicy: { MaximumEventAgeInSeconds: 3600, MaximumRetryAttempts: 0 }
 Outputs:
   ApiOrigin:
     Value: !Sub "https://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
   PublicationBucket:
     Value: !Ref Publications
-  MinuteScheduleName:
-    Value: !Ref MinuteSchedule
-  DailyScheduleName:
-    Condition: DailyEnabled
-    Value: !Ref DailySchedule
-  DailyClusterArn:
-    Condition: DailyEnabled
-    Value: !GetAtt DailyCluster.Arn
-  DailyTaskArn:
-    Condition: DailyEnabled
-    Value: !Ref DailyTask
-  DailySecurityGroupId:
-    Condition: DailyEnabled
-    Value: !Ref DailyNetwork
+  RefreshFunction:
+    Condition: InferenceEnabled
+    Value: !Ref MinuteFunction

@@ -42,6 +42,93 @@ class MemoryObjects:
 
 
 class ServerlessTests(unittest.TestCase):
+    def test_model_upload_rejects_checksum_valid_candidate_bundle_before_writing(self):
+        from deploy.serverless.upload_models import upload
+        from deploy.ec2.artifacts import POLICY
+        objects = MemoryObjects()
+        with tempfile.TemporaryDirectory() as temp:
+            models = Path(temp)
+            (models/'candidate.json').write_bytes(b'{"unselected":true}')
+            (models/'manifest.json').write_bytes(encode({'version': 'serverless-models-v1', 'policy': POLICY,
+                'files': {'candidate.json': sha((models/'candidate.json').read_bytes())}, 'dailyModels': []}))
+            with self.assertRaises((FileNotFoundError, ValueError)):
+                upload(objects, models)
+        self.assertFalse(objects.data)
+
+    def test_portfolio_costs_do_not_assume_free_backend_or_continuous_inference(self):
+        from deploy.serverless.costs import portfolio_estimate
+        paid = portfolio_estimate(1000)
+        self.assertLess(paid['total'], 2)
+        self.assertEqual(paid['cloudRefreshes'], 0)
+        for key in ('Lambda compute', 'Lambda requests', 'HTTP API', 'S3 requests (API limiting, snapshots, frontend)', 'Direct API internet transfer'):
+            self.assertGreater(paid['lines'][key], 0)
+        self.assertEqual(paid['lines']['Optional retained ECR images (1 GB budget)'], 0)
+        refreshed = portfolio_estimate(1000, cloud_refreshes=4, optional_inference=True)
+        self.assertGreater(refreshed['total'], paid['total'])
+        self.assertLess(refreshed['total'], 2)
+        self.assertGreater(paid['total'], portfolio_estimate(1000, backend_allowances=True, storage_credit=True)['total'])
+        with self.assertRaises(ValueError): portfolio_estimate(10, cloud_refreshes=4)
+
+    def test_operator_snapshot_publication_preflight_and_interrupted_retry_are_safe(self):
+        from deploy.serverless.publish_snapshots import publish
+        from common import canonical
+        objects = MemoryObjects()
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            values = [{'version': 'forecast-publication-v2', 'forecasts': []},
+                      {'version': 'objective-publication-v3', 'forecasts': []}, {'registry': {'size': 42, 'mtimeNs': '123'}}]
+            for name, value in zip(('forecasts-v2', 'objective-forecasts', 'predictions'), values):
+                payload = canonical(value)
+                (directory/(name+'.json')).write_bytes(encode({'payload': payload, 'sha256': sha(payload.encode())}))
+            (directory/'state.sqlite3').write_bytes(b'synthetic-state')
+            with patch('deploy.serverless.publish_snapshots.validate', side_effect=ValueError('bad_checksum')):
+                with self.assertRaisesRegex(ValueError, 'bad_checksum'):
+                    publish(objects, directory, directory, '001')
+            self.assertFalse(objects.data)
+            with patch('deploy.serverless.publish_snapshots.validate', return_value=('a'*64, values)), \
+                 patch('deploy.serverless.publish_snapshots.subprocess.run') as schema:
+                schema.side_effect = subprocess.CalledProcessError(1, ['node'])
+                with self.assertRaises(subprocess.CalledProcessError): publish(objects, directory, directory, '001')
+                self.assertFalse(objects.data)
+                schema.side_effect = None
+                put = objects.put
+                def interrupt(key, raw, etag=None):
+                    if key.endswith('objective-forecasts.json'): raise OSError('interrupted')
+                    return put(key, raw, etag)
+                with patch.object(objects, 'put', side_effect=interrupt):
+                    with self.assertRaises(OSError): publish(objects, directory, directory, '001')
+                day = objects.get('publications/daily/current.json')
+                publish(objects, directory, directory, '001')
+                self.assertEqual(day, objects.get('publications/daily/current.json'))
+                completed = dict(objects.data)
+                publish(objects, directory, directory, '001')
+                self.assertEqual(completed, objects.data)
+
+    @unittest.skipUnless(importlib.util.find_spec('yaml'), 'Frontend IaC checks require PyYAML')
+    def test_frontend_free_plan_oac_and_edge_functions(self):
+        import yaml
+        from deploy.serverless.check_security import CloudFormationLoader, check_frontend, check
+        root = Path(__file__).resolve().parents[1]
+        front = yaml.load((root/'deploy/serverless/frontend.yaml').read_text(), Loader=CloudFormationLoader)
+        api = yaml.load((root/'deploy/serverless/template.yaml').read_text(), Loader=CloudFormationLoader)
+        check_frontend(front); check(api)
+        code = front['Resources']['SecurityHeaders']['Properties']['FunctionCode']['Fn::Sub'].replace('${ApiOrigin}', 'https://test.execute-api.eu-north-1.amazonaws.com')
+        router = front['Resources']['SpaRouter']['Properties']['FunctionCode']
+        script = """
+const {readFileSync} = require('node:fs'); const {runInNewContext} = require('node:vm');
+const assert = require('node:assert/strict'); const input = JSON.parse(readFileSync(0,'utf8'));
+const route = runInNewContext(input.router+'; handler');
+for (const uri of ['/portfolio','/learning-hub','/future-analysis']) assert.equal(route({request:{uri}}).uri,'/index.html');
+for (const uri of ['/assets/missing.js','/api/health']) assert.equal(route({request:{uri}}).uri,uri);
+const headers = runInNewContext(input.headers+'; handler')({request:{uri:'/index.html'},response:{headers:{}}}).headers;
+assert.equal(headers['x-frame-options'].value,'DENY'); assert.equal(headers['x-content-type-options'].value,'nosniff');
+assert.ok(headers['content-security-policy'].value.includes("connect-src 'self' https://test.execute-api.eu-north-1.amazonaws.com;"));
+assert.equal(headers['cache-control'].value,'no-cache');
+"""
+        subprocess.run(['node', '-e', script], input=json.dumps({'router': router, 'headers': code}), text=True, check=True, timeout=15)
+        front['Resources']['FreePlan']['Properties']['PlanTier'] = 'PRO'
+        with self.assertRaises(AssertionError): check_frontend(front)
+
     def test_cost_projection_keeps_hobby_limits_and_shared_allowances_visible(self):
         from deploy.serverless.costs import estimate, duration_seconds
         self.assertAlmostEqual(duration_seconds(13000, 9000), 9.04)
@@ -134,7 +221,7 @@ class ServerlessTests(unittest.TestCase):
         from deploy.serverless.check_security import CloudFormationLoader
         from deploy.serverless.policy_matrix import audit, decision, VALUES
         template = yaml.load((Path(__file__).resolve().parents[1]/'deploy/serverless/template.yaml').read_text(), Loader=CloudFormationLoader)
-        self.assertEqual(audit(template)['passed'], 54)
+        self.assertEqual(audit(template)['passed'], 31)
         # A broadened API object permission or removal of the immutable-object
         # condition must break the semantic matrix, not merely a text snapshot.
         import copy

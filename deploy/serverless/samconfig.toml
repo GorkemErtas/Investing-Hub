@@ -1,15 +1,15 @@
 version = 0.1
 [dev.deploy.parameters]
-stack_name = "investinghub-serverless-dev"
+stack_name = "investinghub-portfolio-dev"
 region = "eu-north-1"
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = true
 resolve_s3 = true
-parameter_overrides = "Environment=dev ScheduleState=DISABLED EnableDaily=false"
+parameter_overrides = "Environment=dev EnableInference=false"
 [prod.deploy.parameters]
-stack_name = "investinghub-serverless-prod"
+stack_name = "investinghub-portfolio-prod"
 region = "eu-north-1"
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = true
 resolve_s3 = true
-parameter_overrides = "Environment=prod ScheduleState=DISABLED EnableDaily=false"
+parameter_overrides = "Environment=prod EnableInference=false"

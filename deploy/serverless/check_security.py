@@ -25,7 +25,7 @@ def check(template):
     resources = template['Resources']
     for name, resource in resources.items():
         kind, props = resource['Type'], resource.get('Properties', {})
-        assert kind not in ('AWS::EC2::Instance', 'AWS::ECS::Service', 'AWS::Route53::RecordSet', 'AWS::EC2::NatGateway'), name
+        assert kind not in ('AWS::EC2::Instance', 'AWS::ECS::Service', 'AWS::Route53::RecordSet', 'AWS::EC2::NatGateway', 'AWS::ECS::Cluster', 'AWS::ECS::TaskDefinition', 'AWS::Scheduler::Schedule', 'AWS::Scheduler::ScheduleGroup', 'AWS::RDS::DBInstance'), name
         if kind == 'AWS::Logs::LogGroup':
             assert 1 <= props['RetentionInDays'] <= 30, name
         if kind == 'AWS::Serverless::Function':
@@ -49,13 +49,40 @@ def check(template):
     assert all(bucket['Properties']['PublicAccessBlockConfiguration'].values())
     # Missing initial keys must be distinguishable from an IAM denial. Without
     # ListBucket S3 returns 403, preventing safe first-counter/head creation.
-    for role in ('ApiRole', 'MinuteRole', 'DailyRole'):
+    for role in ('ApiRole', 'MinuteRole'):
         rows = [row for p in resources[role]['Properties']['Policies'] for row in p['PolicyDocument']['Statement']]
         assert any(row['Action'] == 's3:ListBucket' and row['Resource'] == {'Fn::GetAtt': 'Publications.Arn'} for row in rows), role
-    assert template['Parameters']['ScheduleState']['Default'] == 'DISABLED'
+    assert template['Parameters']['EnableInference']['Default'] == 'false'
+    assert resources['MinuteFunction']['Condition'] == 'InferenceEnabled'
+    assert all('ProvisionedConcurrencyConfig' not in r.get('Properties', {}) for r in resources.values())
     return {'status': 'passed', 'resources': len(resources), 'scope': 'offline structural guardrails'}
+
+
+def check_frontend(template):
+    resources = template['Resources']
+    assert resources['FreePlan']['Properties']['PlanTier'] == 'FREE'
+    assert resources['FreePlan']['Properties']['PlanFamily'] == 'CloudFront'
+    assert len(resources['FreePlan']['Properties']['ResourceArns']) == 2
+    assert resources['WebAcl']['Properties']['Scope'] == 'CLOUDFRONT'
+    assert all(resources['Website']['Properties']['PublicAccessBlockConfiguration'].values())
+    assert resources['Website']['DeletionPolicy'] == resources['Website']['UpdateReplacePolicy'] == 'Retain'
+    distribution = resources['Distribution']['Properties']['DistributionConfig']
+    assert 'WebACLId' in distribution and 'Aliases' in distribution
+    assert 'WebsiteConfiguration' not in resources['Website']['Properties']
+    assert all('OriginAccessControlId' in origin and not origin['S3OriginConfig']['OriginAccessIdentity'] for origin in distribution['Origins'])
+    assert distribution['DefaultCacheBehavior']['ViewerProtocolPolicy'] == 'redirect-to-https'
+    assert 'CachePolicyId' in distribution['DefaultCacheBehavior']
+    assert all('AWS::Route53' not in resource['Type'] for resource in resources.values())
+    rows = resources['WebsitePolicy']['Properties']['PolicyDocument']['Statement']
+    allow = next(row for row in rows if row['Effect'] == 'Allow')
+    assert allow['Principal'] == {'Service': 'cloudfront.amazonaws.com'}
+    assert allow['Action'] == 's3:GetObject' and 'AWS:SourceArn' in allow['Condition']['StringEquals']
+    assert resources['OriginAccess']['Properties']['OriginAccessControlConfig']['SigningBehavior'] == 'always'
+    return {'status': 'passed', 'resources': len(resources), 'scope': 'private OAC frontend and explicit FREE subscription'}
 
 
 if __name__ == '__main__':
     template = yaml.load((Path(__file__).parent/'template.yaml').read_text(), Loader=CloudFormationLoader)
     print(json.dumps(check(template)))
+    frontend = yaml.load((Path(__file__).parent/'frontend.yaml').read_text(), Loader=CloudFormationLoader)
+    print(json.dumps(check_frontend(frontend)))

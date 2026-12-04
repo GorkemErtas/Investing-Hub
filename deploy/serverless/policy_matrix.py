@@ -97,7 +97,7 @@ def audit(template):
         case('ApiRole', 's3:PutObject', key, False, create)
     case('ApiRole', 's3:PutObject', 'limits/public/key.json', True, create)
     case('ApiRole', 's3:PutObject', 'limits/public/key.json', True, update)
-    for role, kind, other in [('MinuteRole', 'minute', 'daily'), ('DailyRole', 'daily', 'minute')]:
+    for role, kind, other in [('MinuteRole', 'minute', 'daily')]:
         case(role, 's3:GetObject', model, True)
         case(role, 's3:GetObject', 'models/'+'a'*64+'/daily-state.sqlite3', kind == 'daily')
         case(role, 's3:GetObject', model.replace('a'*64, 'b'*64), False)
@@ -113,17 +113,6 @@ def audit(template):
         for action in ('s3:DeleteObject', 's3:DeleteObjectVersion'):
             case(role, action, f'publications/{kind}/generations/id/data.json', False)
         case(role, 's3:GetObject', model, False, {'aws:SecureTransport': False})
-    case('MinuteSchedulerRole', 'lambda:InvokeFunction', VALUES['MinuteFunction.Arn'], True, absolute=True)
-    case('MinuteSchedulerRole', 'lambda:InvokeFunction', VALUES['ApiFunction.Arn'], False, absolute=True)
-    case('DailySchedulerRole', 'ecs:RunTask', VALUES['DailyTask'], True,
-         {'ecs:cluster': VALUES['DailyCluster.Arn']}, absolute=True)
-    case('DailySchedulerRole', 'ecs:RunTask', VALUES['DailyTask'], False,
-         {'ecs:cluster': 'arn:aws:ecs:eu-north-1:111122223333:cluster/another'}, absolute=True)
-    for role in ('DailyRole', 'DailyExecutionRole'):
-        case('DailySchedulerRole', 'iam:PassRole', VALUES[role+'.Arn'], True,
-             {'iam:PassedToService': 'ecs-tasks.amazonaws.com'}, absolute=True)
-        case('DailySchedulerRole', 'iam:PassRole', VALUES[role+'.Arn'], False,
-             {'iam:PassedToService': 'lambda.amazonaws.com'}, absolute=True)
     props = template['Resources']['Publications']['Properties']
     assert props['VersioningConfiguration']['Status'] == 'Enabled'
     assert all(row['Prefix'] == 'limits/' for row in props['LifecycleConfiguration']['Rules'])

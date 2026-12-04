@@ -4,6 +4,11 @@ import { parseWebApiOrigin } from './src/lib/apiOriginConfig';
 
 export default defineConfig(({ mode }) => {
   const origin = parseWebApiOrigin(process.env.VITE_API_ORIGIN, mode === 'production');
+  if (
+    process.env.PORTFOLIO_BUILD === '1' &&
+    (!origin || process.env.VITE_PORTFOLIO_DEMO !== 'true')
+  )
+    throw Error('Portfolio releases require an explicit API origin and historical snapshot mode.');
   if (process.env.VERCEL === '1' && !origin)
     throw new Error(
       'Set VITE_API_ORIGIN to the reviewed HTTPS HTTP API origin before building on Vercel.',

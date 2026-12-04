@@ -15,6 +15,7 @@ import {
 } from "./predictions/service.js";
 import { createMobileRouter, type MobileModule } from "./mobile/routes.js";
 import { limiterIdentity } from "./limiterIdentity.js";
+import type { PortfolioSnapshots } from "@investing-hub/shared/snapshots";
 import { forecastHorizonSchema } from "@investing-hub/shared/forecasts";
 import {
   createForecastReader,
@@ -32,7 +33,11 @@ export function createApp(
   predictions: PredictionReader = createPredictionReader(config),
   forecasts: ForecastReader = createForecastReader(config),
   objectives: ObjectiveReader = createObjectiveReader(config),
-  runtime: { rateLimitStore?: Store; ready?: () => Promise<boolean> } = {},
+  runtime: {
+    rateLimitStore?: Store;
+    ready?: () => Promise<boolean>;
+    snapshots?: () => Promise<PortfolioSnapshots>;
+  } = {},
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -99,6 +104,18 @@ export function createApp(
     next();
   });
   app.use("/api", express.json({ limit: "32kb" }));
+  if (runtime.snapshots)
+    app.get("/api/demo/snapshots", async (req, res) => {
+      z.strictObject({}).parse(req.query);
+      const snapshot = await runtime.snapshots!().catch(() => {
+        throw new AppError(
+          503,
+          "SNAPSHOT_UNAVAILABLE",
+          "Historical snapshots are temporarily unavailable.",
+        );
+      });
+      res.json(snapshot);
+    });
   if (runtime.ready)
     app.get("/api/ready", async (_req, res) => {
       const ready = await runtime.ready!().catch(() => false);

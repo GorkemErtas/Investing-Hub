@@ -14,6 +14,15 @@ Resources:
       ImageTagMutability: IMMUTABLE
       ImageScanningConfiguration: { ScanOnPush: true }
       EncryptionConfiguration: { EncryptionType: AES256 }
+      RepositoryPolicyText:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer]
+            Condition:
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:lambda:eu-north-1:${AWS::AccountId}:function:investinghub-portfolio-${Environment}-refresh"
 Outputs:
   RepositoryUri:
     Value: !GetAtt InferenceRepository.RepositoryUri

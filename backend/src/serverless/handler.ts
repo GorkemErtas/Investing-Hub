@@ -11,6 +11,7 @@ import { createS3Objects } from "./objects.js";
 import { createPublicationLoader } from "./publications.js";
 import { S3RateLimitStore } from "./rateLimit.js";
 import { createLambdaAdapter } from "./adapter.js";
+import { createSnapshotReader } from "./snapshots.js";
 
 const config = parseConfig({
   ...process.env,
@@ -52,6 +53,8 @@ const objectives = createPublicationLoader(
   objectivePublicationSchema,
   pin,
 );
+const snapshots = createSnapshotReader(objects, pin);
+const portfolioDemo = process.env.PORTFOLIO_DEMO === "true";
 export const handler = createLambdaAdapter(
   createApp(
     config,
@@ -62,7 +65,12 @@ export const handler = createLambdaAdapter(
     createObjectiveReader(config, Date.now, objectives),
     {
       rateLimitStore: new S3RateLimitStore(objects),
+      ...(portfolioDemo ? { snapshots } : {}),
       ready: async () => {
+        if (portfolioDemo) {
+          await snapshots();
+          return true;
+        }
         const values = await Promise.all([daily(), minute(), objectives()]);
         return values.every((p, index) => {
           const age = Date.now() - Date.parse(p.generatedAt);

@@ -96,8 +96,56 @@ def projections(evidence):
         'dailyMonthlyComputeAndIp': {str(m): 30*m/60*(RATES['fargateCpuHour']+2*RATES['fargateGbHour']+RATES['ipv4Hour']) for m in (1, 2, 26)}}
 
 
+def portfolio_estimate(visitors, *, cloud_refreshes=0, optional_inference=False,
+                       backend_allowances=False, storage_credit=False, daily_schedule=False):
+    """Free-plan frontend, separately metered API/S3; manual snapshots by default.
+
+    API 250ms/512MiB and cloud refresh 20s/1024MiB are budgets, not AWS metrics.
+    The 20s budget exceeds the observed 13.585s local cold inference, allowing
+    unmeasured model transfer/platform overhead. Infrequent calls assume ALL cold.
+    """
+    if visitors < 0 or cloud_refreshes < 0 or (cloud_refreshes and not optional_inference):
+        raise ValueError('invalid_portfolio_scenario')
+    calls = visitors*30
+    compute = calls*.5*.25 + cloud_refreshes*20
+    requests = calls+cloud_refreshes
+    # One archive read per visitor (two heads, three blobs); live quote/chart
+    # calls do not read forecasts. Budget a 100% static origin miss rate.
+    gets = calls + visitors*5 + visitors*10 + cloud_refreshes*77
+    puts = calls + 200 + 8 + cloud_refreshes*4
+    logs = (calls*1024+50*1024+cloud_refreshes*16*1024)/1e9
+    transfer = calls*20*1024/1e9
+    if backend_allowances:
+        compute, requests = max(0, compute-400000), max(0, requests-1000000)
+    lines = {
+        'CloudFront FREE + associated WAF + edge functions': 0.,
+        'ACM non-exportable public certificate': 0.,
+        'S3 Standard storage (0.25 GB budget)': 0. if storage_credit else .25*RATES['s3GbMonth'],
+        'S3 requests (API limiting, snapshots, frontend)': gets*RATES['s3Get']+puts*RATES['s3Put'],
+        'Lambda requests': requests*RATES['lambdaRequest'],
+        'Lambda compute': compute*RATES['lambdaGbSecond'],
+        'HTTP API': calls*RATES['httpApiRequest'],
+        'CloudWatch ingest + 7-day storage': max(0, logs-(5 if backend_allowances else 0))*(RATES['logIngestGb']+RATES['logStorageGbMonth']*7/30),
+        'Direct API internet transfer': max(0, transfer-(100 if backend_allowances else 0))*RATES['egressGb'],
+        'Scheduler (hypothetical daily refresh only)': (cloud_refreshes*RATES['schedulerInvocation'] if daily_schedule and not backend_allowances else 0),
+        'Optional retained ECR images (1 GB budget)': RATES['ecrGbMonth'] if optional_inference else 0,
+    }
+    return {'visitors': visitors, 'apiCalls': calls, 'frontendGb': visitors*1024*1024/1e9,
+        'frontendRequests': visitors*10, 'cloudRefreshes': cloud_refreshes,
+        'assumedApiMs': 250, 'assumedRefreshMs': 20000, 'lines': lines, 'total': sum(lines.values()),
+        'freePlanEligibilityAndActivationRequired': True}
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--evidence', type=Path, default=Path('docs/serverless/measurements-2026-12-04.json'))
+    parser.add_argument('--legacy', action='store_true', help='Reproduce the superseded continuous-worker comparison')
     args = parser.parse_args()
-    print(json.dumps(projections(json.loads(args.evidence.read_text())), indent=2))
+    output = projections(json.loads(args.evidence.read_text())) if args.legacy else {
+        'scope': 'AWS portfolio projections, Free subscription ACTIVE; no backend allowances/credits in paidBackend',
+        'paidBackend': [portfolio_estimate(v) for v in (10, 100, 1000)],
+        'conditionalUnusedAllowances': [portfolio_estimate(v, backend_allowances=True, storage_credit=True) for v in (10, 100, 1000)],
+        'fourOperatorCloudRefreshes': [portfolio_estimate(v, optional_inference=True, cloud_refreshes=4) for v in (10, 100, 1000)],
+        'hypotheticalDailyRefresh': [portfolio_estimate(v, optional_inference=True, cloud_refreshes=30, daily_schedule=True) for v in (10, 100, 1000)],
+    }
+    print(json.dumps(output, indent=2))

@@ -26,8 +26,10 @@ export function createPublicationLoader<T>(
   modelManifestSha256: string,
 ) {
   sha.parse(modelManifestSha256);
-  return async () => {
-    const head = await objects.get(`publications/${kind}/current.json`, 16384);
+  return async (capturedHead?: { bytes: Buffer; etag: string }) => {
+    const head =
+      capturedHead ??
+      (await objects.get(`publications/${kind}/current.json`, 16384));
     if (!head)
       throw Object.assign(Error("Missing publication"), { code: "ENOENT" });
     const generation = generationSchema.parse(

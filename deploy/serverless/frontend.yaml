@@ -1,0 +1,164 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Private portfolio SPA, OAC, WAF and explicit CloudFront FREE subscription; deploy in us-east-1
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [dev, prod]
+  ApiOrigin:
+    Type: String
+    AllowedPattern: 'https://[a-z0-9]+\.execute-api\.eu-north-1\.amazonaws\.com'
+  AliasDomain:
+    Type: String
+    Default: ""
+    AllowedPattern: '^$|investinghub\.gorkemertas\.com'
+  CertificateArn:
+    Type: String
+    Default: arn:aws:acm:us-east-1:000000000000:certificate/00000000-0000-0000-0000-000000000000
+    AllowedPattern: 'arn:aws:acm:us-east-1:[0-9]{12}:certificate/[a-f0-9-]+'
+Conditions:
+  CustomDomain: !Not [!Equals [!Ref AliasDomain, ""]]
+Rules:
+  CertificateForAlias:
+    Assertions:
+      - Assert: !Or [!Equals [!Ref AliasDomain, ""], !Not [!Equals [!Ref CertificateArn, "arn:aws:acm:us-east-1:000000000000:certificate/00000000-0000-0000-0000-000000000000"]]]
+        AssertDescription: A custom hostname requires an issued ACM certificate in us-east-1
+Resources:
+  Website:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      VersioningConfiguration: { Status: Enabled }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+  OriginAccess:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-s3"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+  WebAcl:
+    Type: AWS::WAFv2::WebACL
+    Properties:
+      Scope: CLOUDFRONT
+      DefaultAction: { Allow: {} }
+      VisibilityConfig: { SampledRequestsEnabled: false, CloudWatchMetricsEnabled: false, MetricName: portfolio }
+      Rules:
+        - Name: ViewerRateLimit
+          Priority: 0
+          Action: { Block: {} }
+          Statement:
+            RateBasedStatement: { AggregateKeyType: IP, Limit: 1000, EvaluationWindowSec: 300 }
+          VisibilityConfig: { SampledRequestsEnabled: false, CloudWatchMetricsEnabled: false, MetricName: viewerRate }
+  SpaRouter:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub "${AWS::StackName}-spa"
+      AutoPublish: true
+      FunctionConfig: { Comment: Portfolio SPA routes only; missing assets stay missing, Runtime: cloudfront-js-2.0 }
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          if (['/', '/portfolio', '/learn', '/learning-hub', '/predictions', '/future-analysis', '/analysis'].indexOf(request.uri) >= 0) {
+            request.uri = '/index.html';
+          }
+          return request;
+        }
+  SecurityHeaders:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub "${AWS::StackName}-headers"
+      AutoPublish: true
+      FunctionConfig: { Comment: Static security headers without a paid custom response policy, Runtime: cloudfront-js-2.0 }
+      FunctionCode: !Sub |
+        function handler(event) {
+          var response = event.response;
+          var headers = response.headers;
+          headers['strict-transport-security'] = {value: 'max-age=31536000; includeSubDomains'};
+          headers['x-content-type-options'] = {value: 'nosniff'};
+          headers['x-frame-options'] = {value: 'DENY'};
+          headers['referrer-policy'] = {value: 'no-referrer'};
+          headers['content-security-policy'] = {value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' ${ApiOrigin}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"};
+          if (event.request.uri === '/index.html') headers['cache-control'] = {value: 'no-cache'};
+          return response;
+        }
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      DistributionConfig:
+        Comment: !Sub "Investing Hub portfolio ${Environment}"
+        Enabled: true
+        IPV6Enabled: true
+        HttpVersion: http2and3
+        DefaultRootObject: index.html
+        Aliases: !If [CustomDomain, [!Ref AliasDomain], !Ref AWS::NoValue]
+        ViewerCertificate: !If
+          - CustomDomain
+          - { AcmCertificateArn: !Ref CertificateArn, SslSupportMethod: sni-only, MinimumProtocolVersion: TLSv1.2_2021 }
+          - { CloudFrontDefaultCertificate: true }
+        WebACLId: !GetAtt WebAcl.Arn
+        Origins:
+          - Id: website
+            DomainName: !GetAtt Website.RegionalDomainName
+            OriginAccessControlId: !Ref OriginAccess
+            S3OriginConfig: { OriginAccessIdentity: "" }
+        DefaultCacheBehavior:
+          TargetOriginId: website
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          # Managed CachingOptimized respects the Free plan's policy restrictions.
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          FunctionAssociations:
+            - { EventType: viewer-request, FunctionARN: !GetAtt SpaRouter.FunctionARN }
+            - { EventType: viewer-response, FunctionARN: !GetAtt SecurityHeaders.FunctionARN }
+  WebsitePolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Website
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt Website.Arn, !Sub "${Website.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+          - Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub "${Website.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}"
+  FreePlan:
+    Type: AWS::PricingPlanManager::Subscription
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PlanFamily: CloudFront
+      PlanTier: FREE
+      ResourceArns:
+        - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}"
+        - !GetAtt WebAcl.Arn
+Outputs:
+  WebsiteBucket:
+    Value: !Ref Website
+  PreviewOrigin:
+    Value: !Sub "https://${Distribution.DomainName}"
+  DistributionId:
+    Value: !Ref Distribution
+  FreePlanSubscription:
+    Value: !Ref FreePlan
+  FreePlanStatus:
+    Value: !GetAtt FreePlan.Status

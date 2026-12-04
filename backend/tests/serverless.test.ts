@@ -7,6 +7,8 @@ import { createS3Objects } from "../src/serverless/objects";
 import { createLambdaAdapter } from "../src/serverless/adapter";
 import { createPublicationLoader, hash } from "../src/serverless/publications";
 import { S3RateLimitStore } from "../src/serverless/rateLimit";
+import { createSnapshotReader } from "../src/serverless/snapshots";
+import { snapshotFixture } from "../../shared/tests/snapshot-fixtures";
 import { createApp } from "../src/app";
 import { parseConfig } from "../src/config";
 import {
@@ -125,6 +127,136 @@ function event(
 const context = () => ({ callbackWaitsForEmptyEventLoop: true }) as Context;
 
 describe("Lambda HTTP API contracts", () => {
+  function seedSnapshots(objects: MemoryObjects) {
+    const snapshot = snapshotFixture();
+    publish(objects, "minute", "forecasts-v2", snapshot.recordedMinute);
+    const first = JSON.parse(
+      objects.values.get("publications/minute/current.json")!.bytes.toString(),
+    );
+    publish(
+      objects,
+      "minute",
+      "objective-forecasts",
+      snapshot.recordedObjectives,
+    );
+    const second = JSON.parse(
+      objects.values.get("publications/minute/current.json")!.bytes.toString(),
+    );
+    second.generation.publications = {
+      ...first.generation.publications,
+      ...second.generation.publications,
+    };
+    objects.save("publications/minute/current.json", second);
+    publish(objects, "daily", "predictions", snapshot.recordedDaily);
+    return snapshot;
+  }
+
+  it("serves expired examples only through the historical contract; live readers still reject them", async () => {
+    const objects = new MemoryObjects();
+    const original = seedSnapshots(objects);
+    const now = objectiveTestNow + 3 * 86400000;
+    const snapshots = createSnapshotReader(objects, pin, () => now);
+    expect(await snapshots()).toEqual(original);
+    const live = createForecastReader(
+      config,
+      () => now,
+      createPublicationLoader(
+        objects,
+        "minute",
+        "forecasts-v2",
+        forecastPublicationSchema,
+        pin,
+      ),
+    );
+    expect(await live.read("BTCUSDT", "1m")).toMatchObject({
+      status: "unavailable",
+      stale: true,
+      predictedPrice: null,
+    });
+    const daily = createPredictionReader(
+      config,
+      () => now,
+      createPublicationLoader(
+        objects,
+        "daily",
+        "predictions",
+        predictionPublicationSchema,
+        pin,
+      ),
+    );
+    expect(await daily.read("BTCUSDT")).toMatchObject({
+      status: "unavailable",
+      predictedValue: null,
+    });
+    const invoke = createLambdaAdapter(
+      createApp(config, undefined, undefined, undefined, undefined, undefined, {
+        snapshots,
+      }),
+    );
+    const response = await invoke(event("/api/demo/snapshots"), context());
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body)).toEqual(original);
+    expect(
+      (await invoke(event("/api/demo/snapshots?refresh=true"), context()))
+        .statusCode,
+    ).toBe(400);
+    expect(
+      (await invoke(event("/api/demo/refresh"), context())).statusCode,
+    ).toBe(404);
+  });
+
+  it("captures one minute head for both historical formats during a concurrent refresh", async () => {
+    const objects = new MemoryObjects();
+    const expected = seedSnapshots(objects);
+    const get = objects.get.bind(objects);
+    let heads = 0;
+    vi.spyOn(objects, "get").mockImplementation(async (key, limit) => {
+      if (key === "publications/minute/current.json") heads++;
+      if (key.endsWith("forecasts-v2.json")) {
+        const changed = JSON.parse(
+          objects.values
+            .get("publications/minute/current.json")!
+            .bytes.toString(),
+        );
+        changed.generation.modelManifestSha256 = "b".repeat(64);
+        objects.save("publications/minute/current.json", changed);
+      }
+      return get(key, limit);
+    });
+    const snapshots = createSnapshotReader(
+      objects,
+      pin,
+      () => objectiveTestNow + 86400000,
+    );
+    expect(await snapshots()).toEqual(expected);
+    expect(heads).toBe(1);
+    await expect(snapshots()).rejects.toThrow("Unpinned");
+  });
+
+  it("rejects future or corrupt archives and reports a sanitized unavailable response", async () => {
+    const objects = new MemoryObjects();
+    seedSnapshots(objects);
+    await expect(
+      createSnapshotReader(objects, pin, () => objectiveTestNow - 1)(),
+    ).rejects.toThrow("Future");
+    objects.values.delete(
+      "publications/minute/generations/abc/objective-forecasts.json",
+    );
+    const snapshots = createSnapshotReader(
+      objects,
+      pin,
+      () => objectiveTestNow + 86400000,
+    );
+    const invoke = createLambdaAdapter(
+      createApp(config, undefined, undefined, undefined, undefined, undefined, {
+        snapshots,
+      }),
+    );
+    const response = await invoke(event("/api/demo/snapshots"), context());
+    expect(response.statusCode).toBe(503);
+    expect(JSON.parse(response.body).error.code).toBe("SNAPSHOT_UNAVAILABLE");
+    expect(response.body).not.toContain("checksum");
+  });
   it("uses gateway IPv6 subnet identity across instances and rejects invalid source IPs", async () => {
     const objects = new MemoryObjects();
     const invoke = createLambdaAdapter(

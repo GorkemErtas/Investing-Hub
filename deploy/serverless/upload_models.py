@@ -4,9 +4,13 @@ import json
 from pathlib import Path
 from deploy.serverless.storage import encode, sha
 from deploy.serverless.runtime import objects
+from deploy.serverless.prepare_snapshots import verify_bundle
 
 
 def upload(store, directory):
+    # Verify MAE-first selected-only contents before the FIRST write, not merely
+    # the checksums of an arbitrary manifest that could contain candidates.
+    verify_bundle(directory)
     raw = (directory/'manifest.json').read_bytes()
     model_pin = sha(raw)
     manifest = json.loads(raw)
