@@ -182,6 +182,17 @@ aws cloudformation describe-change-set --profile $AwsProfile --region us-east-1 
 
 After this separate frontend review, execute only that reviewed change set with `--disable-rollback` and wait for stack creation. Require actual PricingPlanManager `GetSubscription` status ACTIVE and current tier FREE, not just stale CloudFormation outputs. Existing paid subscriptions must not be touched; do not activate or upgrade any paid subscription.
 
+```powershell
+aws cloudformation execute-change-set --profile $AwsProfile --region us-east-1 --stack-name $FrontStack --change-set-name portfolio-dev-preview --disable-rollback
+aws cloudformation wait stack-create-complete --profile $AwsProfile --region us-east-1 --stack-name $FrontStack
+$FrontOutputs = (aws cloudformation describe-stacks --profile $AwsProfile --region us-east-1 --stack-name $FrontStack | ConvertFrom-Json).Stacks[0].Outputs
+$PreviewOrigin = ($FrontOutputs | Where-Object OutputKey -EQ PreviewOrigin).OutputValue
+$SubscriptionArn = ($FrontOutputs | Where-Object OutputKey -EQ FreePlanSubscription).OutputValue
+$Subscription = aws pricing-plan-manager get-subscription --profile $AwsProfile --region us-east-1 --arn $SubscriptionArn --query subscription --output json | ConvertFrom-Json
+if ($Subscription.status -ne 'ACTIVE' -or $Subscription.planTier -ne 'FREE' -or $Subscription.planFamily -ne 'CloudFront') { throw 'Free activation not confirmed; stop for billing review' }
+$Origins = $PreviewOrigin
+```
+
 Use the frontend PreviewOrigin output to replace `$Origins`, update only the NEW API stack through another reviewed SAM change set, and upload verified models/snapshots/assets using the existing runbook. Keep `EnableInference=false`. Publish index last and save its VersionId. No custom domain or DNS operation is included in this dev process. Do not claim dev acceptance until real regional market access, honest historical output, IAM/bucket checks and HTTPS guest flows pass.
 
 ## Costs and rollback

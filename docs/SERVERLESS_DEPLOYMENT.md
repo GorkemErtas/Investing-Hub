@@ -120,7 +120,7 @@ if ($PlanStatus -ne 'ACTIVE') { throw 'Free plan not ACTIVE; stop and review, do
 
 Save the subscription ARN and verify actual current status with the PricingPlanManager console/API; CloudFormation output is a creation-time snapshot. Verify `CurrentPlanTier=FREE`, dedicated WAF association, no paid add-ons and both buckets' public-access blocks. A failed eligibility check is a release blocker, not permission to deploy a paid alternative.
 
-Update only the NEW API stack's CORS allowlist by repeating the SAM change-set procedure with `$Origins = "https://investinghub.gorkemertas.com,$PreviewOrigin"`, the same pin and `EnableInference=false`. Review/execute the returned update change set and use `stack-update-complete` instead of the create waiter. Then build and upload the frontend:
+Update only the NEW dev API stack's CORS allowlist by repeating the SAM change-set procedure with `$Origins = $PreviewOrigin`, the same pin and `EnableInference=false`. Review/execute the returned update change set with `--disable-rollback` and use `stack-update-complete` instead of the create waiter. Add the production origin only during a separately authorized production deployment. Then build and upload the frontend:
 
 ```powershell
 $env:VITE_API_ORIGIN = $ApiOrigin
@@ -151,7 +151,7 @@ aws cloudformation describe-change-set --region $Region --stack-name $RegistrySt
 After its separate approval:
 
 ```powershell
-aws cloudformation execute-change-set --region $Region --stack-name $RegistryStack --change-set-name optional-registry
+aws cloudformation execute-change-set --region $Region --stack-name $RegistryStack --change-set-name optional-registry --disable-rollback
 aws cloudformation wait stack-create-complete --region $Region --stack-name $RegistryStack
 $RegistryOutputs = (aws cloudformation describe-stacks --region $Region --stack-name $RegistryStack | ConvertFrom-Json).Stacks[0].Outputs
 $RepositoryUri = ($RegistryOutputs | Where-Object OutputKey -EQ RepositoryUri).OutputValue
