@@ -23,14 +23,16 @@ The SDK collector can run without native CLI/SAM once an existing local profile 
 
 The first sanitized report is `.serverless/aws-preflight-2026-12-04/initial.json`: `deploymentReady=false`, `configuredRegion=null`, `no_local_aws_credentials`. It made zero account requests. Private authentication/cache files and reports are not committed.
 
+The owner subsequently identified the intended profile as `ih-dev`. An explicit `boto3.Session(profile_name='ih-dev')` retry returned **ProfileNotFound** before any AWS request. Standard config/credentials files, configured override paths and standard CLI/SAM installations were still absent; available profile count remained zero. The sanitized retry is `.serverless/aws-preflight-2026-12-04/ih-dev.json`. This is a local setup/environment blocker, not an AWS authentication or permission rejection. If the profile is configured in WSL or a different environment, perform the authenticated checks there using its local credential store; never copy credentials into chat, this repository or a report.
+
 Configure/sign in locally using an existing approved SSO or deployment profile; do not send access keys, tokens, browser cookies or private keys through chat. Install AWS CLI v2/SAM locally before executing deployment commands. Example operator-only setup, not performed by this task:
 
 ```powershell
 aws --version
 sam --version
-aws configure sso --profile investinghub-dev
-aws sso login --profile investinghub-dev
-$AwsProfile = 'investinghub-dev'
+aws configure sso --profile ih-dev
+aws sso login --profile ih-dev
+$AwsProfile = 'ih-dev'
 aws configure get region --profile $AwsProfile
 .venv/Scripts/python.exe -m deploy.serverless.aws_preflight --profile $AwsProfile --output .serverless/aws-preflight-next/account-check.json
 ```
@@ -133,7 +135,7 @@ These are prepared commands, **not executed**. Resolve the account/eligibility/p
 ```powershell
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-$AwsProfile = 'investinghub-dev' # replace only with the verified existing local profile
+$AwsProfile = 'ih-dev' # requested profile; must be configured and verified locally first
 $env:AWS_PROFILE = $AwsProfile
 $Identity = aws sts get-caller-identity --profile $AwsProfile --region eu-north-1 --output json | ConvertFrom-Json
 $ExpectedAccountId = '<OWNER_VERIFIED_ACCOUNT_ID>' # local only, never commit
@@ -239,7 +241,7 @@ The new tests cover fail-closed mutation rejection, credential/exception redacti
 | Gate | Status / next evidence |
 | --- | --- |
 | Local code/templates/selected pin/read-only guard | Passed |
-| Active AWS account/profile and configured region | **Blocked: no local credentials/profile** |
+| Active AWS account/profile and configured region | **Blocked: requested ih-dev profile returns ProfileNotFound in this Windows environment** |
 | Native CLI/SAM deployment tooling | Missing; SDK read-only collector is available |
 | Free subscription quota/history/account-plan eligibility | Unknown; requires authenticated reads and service acceptance |
 | Create WAF/CloudFront/subscription and CFN execution permissions | Unknown; no actual account simulation/read possible |

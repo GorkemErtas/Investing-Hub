@@ -60,7 +60,7 @@ Historical [Linux measurements](serverless/measurements-2026-12-04.json) are pre
 Require separate deployment authorization. Use a paid AWS account eligible for CloudFront Free, verify available subscription quota and historical-usage eligibility, and confirm the PricingPlanManager CloudFormation resource is supported. Do not silently choose a paid plan. New application resources must never import the production EC2 instance, its data, address, networking or DNS records. Keep the optional refresh disabled initially.
 
 ```powershell
-$AwsProfile = 'investinghub-dev' # use the verified local profile and account guard from preflight
+$AwsProfile = 'ih-dev' # configure/verify locally and apply the account guard from preflight first
 $env:AWS_PROFILE = $AwsProfile
 $Region = 'eu-north-1'
 $Stage = 'dev'
