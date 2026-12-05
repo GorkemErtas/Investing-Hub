@@ -28,6 +28,7 @@ import { Notice, Skeleton } from './components/ui';
 import { LanguageSelector } from './components/LanguageSelector';
 import { AuthDialog } from './components/AuthDialog';
 import { createAccountStore, portfolioView } from './lib/accounts';
+import { apiOrigin } from './lib/apiOrigin';
 
 const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
 const Portfolio = lazy(() => import('./pages/Portfolio').then((m) => ({ default: m.Portfolio })));
@@ -61,7 +62,7 @@ export default function App() {
     validatePortfolios,
   );
   const [guestSelected, setGuestSelected] = useState(0);
-  const [accounts] = useState(() => createAccountStore({ baseUrl: window.location.origin }));
+  const [accounts] = useState(() => createAccountStore({ baseUrl: apiOrigin || window.location.origin }));
   const accountState = useSyncExternalStore(accounts.subscribe, accounts.getSnapshot);
   const session = accountState.session;
   const [authOpen, setAuthOpen] = useState(false);

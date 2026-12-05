@@ -1,0 +1,1282 @@
+{
+  "date": "2026-12-04",
+  "scope": "Local Docker Desktop Linux x86_64; no AWS deployment, production execution or AWS billing measurement",
+  "frozen": {
+    "scope": "Linux image replay and Docker quota proxies; excludes live AWS/provider network and Lambda platform initialization",
+    "imageId": "sha256:6a2f5164f62ae6962eb716d7afb09e7bf29648e8bff23720170298a9dc0c89f5",
+    "imageSizeBytes": 323672574,
+    "sourceCommit": "39fbda3215dd061004fd60da74433aa29275d6d8",
+    "bundleUnchanged": true,
+    "profiles": [
+      {
+        "memoryMb": 1024,
+        "cpuProxy": 0.5788581119276427,
+        "coldMs": {
+          "samples": 3,
+          "min": 5034.715396000138,
+          "median": 5096.942662999936,
+          "mean": 5124.5817366666415,
+          "p95": 5242.087150999851,
+          "max": 5242.087150999851
+        },
+        "warmMs": {
+          "samples": 15,
+          "min": 1393.2419279999522,
+          "median": 1584.7013899997364,
+          "mean": 1604.167971133332,
+          "p95": 1885.0939010003458,
+          "max": 1885.0939010003458
+        },
+        "peakRssMiB": 203.76953125,
+        "comparisonFields": 46008,
+        "exactFloatDifferences": 216,
+        "maxAbsoluteFloatDifference": 7.771561172376096e-16,
+        "maxRelativeFloatDifference": 2.9040815213231704e-15,
+        "coldS3Gets": 77,
+        "warmS3Gets": 2,
+        "s3Puts": 4
+      },
+      {
+        "memoryMb": 1536,
+        "cpuProxy": 0.8682871678914641,
+        "coldMs": {
+          "samples": 3,
+          "min": 3471.8210179999005,
+          "median": 4099.343170999873,
+          "mean": 3970.4783006665516,
+          "p95": 4340.270712999882,
+          "max": 4340.270712999882
+        },
+        "warmMs": {
+          "samples": 15,
+          "min": 947.7534040001956,
+          "median": 1155.0588410000273,
+          "mean": 1179.4801450666153,
+          "p95": 1475.9180940000078,
+          "max": 1475.9180940000078
+        },
+        "peakRssMiB": 203.8203125,
+        "comparisonFields": 46008,
+        "exactFloatDifferences": 216,
+        "maxAbsoluteFloatDifference": 7.771561172376096e-16,
+        "maxRelativeFloatDifference": 2.9040815213231704e-15,
+        "coldS3Gets": 77,
+        "warmS3Gets": 2,
+        "s3Puts": 4
+      },
+      {
+        "memoryMb": 2048,
+        "cpuProxy": 1.1577162238552854,
+        "coldMs": {
+          "samples": 3,
+          "min": 2958.2586520000405,
+          "median": 3556.1221650000334,
+          "mean": 3552.458383000006,
+          "p95": 4142.994331999944,
+          "max": 4142.994331999944
+        },
+        "warmMs": {
+          "samples": 15,
+          "min": 804.9761299998863,
+          "median": 1073.7181469999086,
+          "mean": 1031.3326734667196,
+          "p95": 1165.595182999823,
+          "max": 1165.595182999823
+        },
+        "peakRssMiB": 203.75,
+        "comparisonFields": 46008,
+        "exactFloatDifferences": 216,
+        "maxAbsoluteFloatDifference": 7.771561172376096e-16,
+        "maxRelativeFloatDifference": 2.9040815213231704e-15,
+        "coldS3Gets": 77,
+        "warmS3Gets": 2,
+        "s3Puts": 4
+      }
+    ],
+    "workingTreeDirtyAtMeasurement": true
+  },
+  "modelManifestSha256": "f24adc2a679b4146254f4991165a3c05f657515aecf4898c3cd957b8203f8462",
+  "inputSha256": "f8fb5ac0cf930918fd70f80ce49de0a281d8135cb58b73873c129f7bff025af3",
+  "referenceSha256": "0bcb4a8f5b5e934038622c0e67e056a9cc6f6422d9de09e9c5e215777ffcd789",
+  "runtimeSha256": {
+    "runtime.py": "8bf32bf86499af8d5ded26c3378c3768b97800bb23da5e3b77d6841f426cb26e",
+    "storage.py": "7667f7ecc6da3174578c5d2e1bda0ce84e372273b4f6e6b45ecf80ce5aded0ef",
+    "inference.py": "3a8b2e6f96d3cb82aaa1e84f588ce6676161f5ba8c0050b0faed07b641cf92e1",
+    "prefetch.py": "f92b787922dc8ee9cd8b3dd2bc0611351fc7cacb7615e669daeb141aa8cbe50a"
+  },
+  "kernelSha256": {
+    "multihorizon/live.py": "344531520ab8c404fcc68aeb606b83525e1f40acb349d057e10151aebe2c8a01",
+    "multihorizon/objective_live.py": "61820275eb4b1b7421cdbc9177e023bdc5c8678aca9690766db3a05445ac1f63",
+    "multihorizon/models.py": "87852a23039a04c11b7da1825fb0685ad4eceedbdd1fb2744a6637fa01f34670",
+    "multihorizon/objective_models.py": "92e8735d16dfd9075531ea32c387385d46b0aabedc76ea7d9218da793259b900",
+    "multihorizon/features.py": "9932d1c24cf9646024338db9640ff0b6049229d181bea37d9ee2de22ea2c8e14",
+    "multihorizon/objective_features.py": "abac74865d63fb1b988bcd43ae7cba18c5383a45cf0b14635f32ec7c08f01f3a"
+  },
+  "modelFileSha256": {
+    "daily-state.sqlite3": "94179dacb9e1bcdc38f80ffa1eac98c680d853fc004a08578b60d4cb53df3997",
+    "local/ADAUSDT-15m-direction-630f20498fc1fbff.json": "630f20498fc1fbff2ee88bf120d0ee7d2c4298ccea8b240f3856328b5794d646",
+    "local/ADAUSDT-15m-price-bf67f4ccfa383f53.json": "bf67f4ccfa383f537b77010c5472d6960150865b35e1ea12d3fc74343b35662b",
+    "local/ADAUSDT-15m-volatility-e83cf166f7cb3ec8.json": "e83cf166f7cb3ec86b5e501c8f7e2a314ff7b008143e1432df341911bf8ee236",
+    "local/ADAUSDT-1h-direction-fe770219814dcf5b.json": "fe770219814dcf5bfeb895edbe3b0834a943779ae9a5409a669952ec2aa13d84",
+    "local/ADAUSDT-1h-price-4435ba923e1b5ed9.json": "4435ba923e1b5ed91f7b5bbcd577d23bc764b37f61dc01ebefe1b770fecb8f6d",
+    "local/ADAUSDT-1h-volatility-73cfb3e7d4e4a1d5.json": "73cfb3e7d4e4a1d52c58bf349458834e8852ef314ee6c221ba54b118cdf502cc",
+    "local/ADAUSDT-1m-direction-786a74a0c37e37cc.json": "786a74a0c37e37cc3f49595d89c7e5f9adf5bfad1a38fa2b88e2010bc77aa435",
+    "local/ADAUSDT-1m-price-cbe32996d46c2b29.json": "cbe32996d46c2b2980f0046fa0315b20cbb33995889abb0c06be3a043d4992e0",
+    "local/ADAUSDT-1m-volatility-4e4c1b62e6b1e7d2.json": "4e4c1b62e6b1e7d258d8c14ccec8ebc7c3b023c53970190ff15b228ad0f295f6",
+    "local/BNBUSDT-15m-direction-f015fbd47f84ba4a.json": "f015fbd47f84ba4a5c0501afe340213657cc57b669218e0b87892b2335ad4cb2",
+    "local/BNBUSDT-15m-price-ab4c297b6f9afe2f.json": "ab4c297b6f9afe2fcfa5b602b14e37b22f9cb584fed3b3f2699f7bdc7db9f95c",
+    "local/BNBUSDT-15m-volatility-fe8d3d1791433d4f.json": "fe8d3d1791433d4f91e5424e718e6e9c71a3d3a542f704f0647c77b2f2f75bc1",
+    "local/BNBUSDT-1h-direction-39281b6eccb8ba92.json": "39281b6eccb8ba920e52c0aa4b5cf1bdecd214e643dac951aec8217a5c66719c",
+    "local/BNBUSDT-1h-price-c7c7a3dfa4a070ed.json": "c7c7a3dfa4a070ed9686b86c758fe0517ec2c437a9c9469d0670ada404932f4c",
+    "local/BNBUSDT-1h-volatility-225fc12c5547c11c.json": "225fc12c5547c11cfe895fde1f704bf73af39ce78c7ae750634640a3d8199787",
+    "local/BNBUSDT-1m-direction-59fa9daf141b3ee9.json": "59fa9daf141b3ee91df5d3e5de87fb8855294936be725fbd1214117215956f70",
+    "local/BNBUSDT-1m-price-c7f5eba145225574.json": "c7f5eba145225574865fce5e230b9599e42a03295dc716e379cc51137c1cb989",
+    "local/BNBUSDT-1m-volatility-41a796a87511a88c.json": "41a796a87511a88c80ef88e267a84cf973a4d6865c47a10638bb186882719fe9",
+    "local/BTCUSDT-15m-direction-f26f5c5fefe3f330.json": "f26f5c5fefe3f330c597d35a5f00053d1aeee4e4d33d9c4c4c834b94207be415",
+    "local/BTCUSDT-15m-price-f471a107b08b6c87.json": "f471a107b08b6c8719c2c743150238a1a02e5afffa0b839da5a202ffc0960aa9",
+    "local/BTCUSDT-15m-volatility-df0394f479d774fe.json": "df0394f479d774fe9af54eda6e552b5003f03151eb4023e24cf5d4c58b611784",
+    "local/BTCUSDT-1h-direction-87f5c711c2da4791.json": "87f5c711c2da4791aa21780713223a4a01aeeabe4b42f9b34f326332348d1548",
+    "local/BTCUSDT-1h-price-7f0b8e7fcebe57c1.json": "7f0b8e7fcebe57c14ac7d472e7816e64b4ebc7c0fa56a05da10fa4b9c91d42f4",
+    "local/BTCUSDT-1h-volatility-1db9d22f186f608b.json": "1db9d22f186f608b320acb5ef247b7c7f94507723c3b8717a692f593cbfe3b29",
+    "local/BTCUSDT-1m-direction-0a8b63befe118ca2.json": "0a8b63befe118ca20162ad7683de2e18b269ba844977c8ff6fefdaae0d2fae62",
+    "local/BTCUSDT-1m-price-c1b6d1510519e0b6.json": "c1b6d1510519e0b67497444989f218c8c0d2e1aee20d39145857c53122e9daab",
+    "local/BTCUSDT-1m-volatility-61233cc305793420.json": "61233cc3057934201848d26c0d85c376eeab843dd332f87018f4742f6d7ee136",
+    "local/DOGEUSDT-15m-direction-faaf74929f31aa60.json": "faaf74929f31aa60922b6d8de471fa96b6b92ff31c0aa49e2bf5173e16fa76b5",
+    "local/DOGEUSDT-15m-price-e4f310ea08eb2d82.json": "e4f310ea08eb2d829ccb25157c163f2c63c256e79c7007fc8a9b0a18d054ae43",
+    "local/DOGEUSDT-15m-volatility-bd2af896c11b9c2f.json": "bd2af896c11b9c2f01def4ae917df8e1c2046d161d0f23e182a5568cfa0a7abd",
+    "local/DOGEUSDT-1h-direction-cf744807b669b4b4.json": "cf744807b669b4b4effe69a339e06c7bd3d369d0f20c5cd044a89ba8f687fefb",
+    "local/DOGEUSDT-1h-price-8716a5eaa3cbfd31.json": "8716a5eaa3cbfd319fabdccc744c1b88b92d759b5b0a7be1583a8271d3adcdf8",
+    "local/DOGEUSDT-1h-volatility-70ab404b940f7217.json": "70ab404b940f72174ff178f6d0477febd05a13d1bd90e4867913f29e58737ade",
+    "local/DOGEUSDT-1m-direction-37f020ee42dfcdbd.json": "37f020ee42dfcdbdfd809cf8acf2ddba343320f72280e8190518fbf0bf2f7e7f",
+    "local/DOGEUSDT-1m-price-7d6922635169e11f.json": "7d6922635169e11f9199eecdd3f84ee274c0e3523c9e89e11e7577f735f625fc",
+    "local/DOGEUSDT-1m-volatility-172ba9be34a32f55.json": "172ba9be34a32f5593c0f72d1841612eef0100151124e4682df0807b1581f331",
+    "local/ETHUSDT-15m-direction-c209479e1c9e457d.json": "c209479e1c9e457dc9b6b0f61f024496a031456a889c1c76df8467b38a70d66e",
+    "local/ETHUSDT-15m-price-0c69137808884506.json": "0c69137808884506ccc72a29db60b7ebc4c1affc4bb0ef87d40920d40d5be343",
+    "local/ETHUSDT-15m-volatility-8f81f21662e66dd5.json": "8f81f21662e66dd52d2538bef1bd2f4b365a3a2f3f42d33a4aec4e2f06125feb",
+    "local/ETHUSDT-1h-direction-862880c6848d1085.json": "862880c6848d10855b675d677b4f67e4570ae81de84ea5e00de344fc10a184ec",
+    "local/ETHUSDT-1h-price-ca63d162cb320937.json": "ca63d162cb3209373471cf62f3552c7244061344b43dbf57d746538488b7f11b",
+    "local/ETHUSDT-1h-volatility-9dc11c0da78b42f7.json": "9dc11c0da78b42f77d128ecc0feae8ebadcd9e05f254de2b3cd1a28404c7d6b1",
+    "local/ETHUSDT-1m-direction-dfb1df084a391d94.json": "dfb1df084a391d94b9b9960c004a687009faaedc353f0ea4d960daf7f56de305",
+    "local/ETHUSDT-1m-price-4ee5ca44cd992eec.json": "4ee5ca44cd992eecb29e7183f9a53a28b61e5132c71d18529c97635bd94e41da",
+    "local/ETHUSDT-1m-volatility-8ca0441ddd38da68.json": "8ca0441ddd38da688cd960870ca3b95283eebb77eb28a900f5b89e576ba8de24",
+    "local/LINKUSDT-15m-direction-3c9ac8345a52b68d.json": "3c9ac8345a52b68dae8daf254bebdc7d956e6a4738738d859b5632458fb945d1",
+    "local/LINKUSDT-15m-price-f1750fa793206c58.json": "f1750fa793206c58acf492a5abe6c326f00628d05d16567a5e25e77c58425542",
+    "local/LINKUSDT-15m-volatility-0eeecd6b842e7c53.json": "0eeecd6b842e7c53e5cbb90b8ecf3ad659800cf2fff021bd6ddcddb7cfa5cd5a",
+    "local/LINKUSDT-1h-direction-492ef9b2e6802e84.json": "492ef9b2e6802e84cbc3476ad30b46dadfe8ff87c34904fcf5a023ee535f6c6c",
+    "local/LINKUSDT-1h-price-21684d75bd2d2336.json": "21684d75bd2d23364784c6350a1c28789a58fbfdd8a8660c8309e762830126f2",
+    "local/LINKUSDT-1h-volatility-0b1b40b2cd9acf0e.json": "0b1b40b2cd9acf0ec7e7d2d5e564f326fab74be6642a3c7d6988fe70ce3d8589",
+    "local/LINKUSDT-1m-direction-a072033f578fbf77.json": "a072033f578fbf77efb31cce52359de7cfe5413e9c86445a3519b5fffbc5d7d8",
+    "local/LINKUSDT-1m-price-2697f98bf161e04d.json": "2697f98bf161e04da03d15e5adb5cbb97a32bb2f852857a11898590e7989041d",
+    "local/LINKUSDT-1m-volatility-0541de1616d0ebce.json": "0541de1616d0ebce5d566e99b3aa8868cb47b4a1a4a37f009ff5720e6f6ce5c9",
+    "local/SOLUSDT-15m-direction-fc0960010ad4deb5.json": "fc0960010ad4deb5a3e948e67f5bc1da0c350e3b3c0fc17deb7ec20b03578d83",
+    "local/SOLUSDT-15m-price-c4d8f702a0544a7f.json": "c4d8f702a0544a7ff747bc063d8c4025322d0d2ee6528be15c17859599f1925e",
+    "local/SOLUSDT-15m-volatility-bfc85dd220104504.json": "bfc85dd2201045049fd13ac4e2c51c7454ae6198be3059a3ae41f448a25062b8",
+    "local/SOLUSDT-1h-direction-3d465634b22166c7.json": "3d465634b22166c744b5a63bb2377523e5c5258d15f57e603c88b85324bf71af",
+    "local/SOLUSDT-1h-price-9a1ea28f2e7fe1d6.json": "9a1ea28f2e7fe1d61c142132593b9c34ac0658a06b3741be057d184127d7c44b",
+    "local/SOLUSDT-1h-volatility-6aa3618be857b2f9.json": "6aa3618be857b2f97ca318c97f33e644e798c807bd5067e490f22b0fa865329f",
+    "local/SOLUSDT-1m-direction-974805e6d409364a.json": "974805e6d409364a21e7e8288fd0b01e4bb49783d1de01d64215cd9f7aa5ecee",
+    "local/SOLUSDT-1m-price-35b5be0131ddb106.json": "35b5be0131ddb10616439d2cbaf022edcfc1542202215f57703aeac421ca6d42",
+    "local/SOLUSDT-1m-volatility-f7f0f214e39c5c9a.json": "f7f0f214e39c5c9a66ee987f7a752e78694c524ff016e319b5f0213210465584",
+    "local/XRPUSDT-15m-direction-b11b8072041813cd.json": "b11b8072041813cd3f043c8024438ba5feea688360f94a512040898d34db3783",
+    "local/XRPUSDT-15m-price-28d606d7d188016b.json": "28d606d7d188016ba1fbae2ee14aa7da449008ea5b604ae19d19b8c0f113b19b",
+    "local/XRPUSDT-15m-volatility-ad3b11e731f799b3.json": "ad3b11e731f799b37430149663f42dbedd9286d5b7228566096b78fe6680211f",
+    "local/XRPUSDT-1h-direction-ab53a86e78279269.json": "ab53a86e78279269e93b03f76ea02bc733a194d6074d7eb53def5e0dedb0c7f0",
+    "local/XRPUSDT-1h-price-53154546f08c317d.json": "53154546f08c317d7009492ac54d5dfc6460c361b8a2c1b3046a38a00f9fdc1e",
+    "local/XRPUSDT-1h-volatility-e8fefbf8d00235af.json": "e8fefbf8d00235afb707545871dd7ab4857a1a4aeadabdcb310e840045699f5b",
+    "local/XRPUSDT-1m-direction-1562298707fc2be5.json": "1562298707fc2be52b7e5c00aa55e26991797bfbd8b08b2b170e564bfcdf038d",
+    "local/XRPUSDT-1m-price-620a071cd5f0733b.json": "620a071cd5f0733b4842ce3dba311152ec21fac7b7004105d835d4a0ceb6821b",
+    "local/XRPUSDT-1m-volatility-ac56f72146ff2baa.json": "ac56f72146ff2baa52bd8f0f36a2bb2bf0c4daf3f9ddad90e4dbb22abeca6ec1",
+    "local/objectives.json": "5c91064c16fd425681553c0be6da70ba9673868dc990d941d793c889772e0ee9",
+    "local/prices.json": "8d4929527e458c956163dcb1df2fa91a28c14c7c0f43bb2eb6d673560e9f3abc",
+    "local/selection.json": "529dc664daf6727a67d1b9cf62d3670729af17a74ea688a5cc3d2b74962d1e6b"
+  },
+  "selectedMinuteModels": {
+    "BTCUSDT/1m/price": {
+      "modelVersion": "BTCUSDT-1m-xgboost-dee783bdcb1ce6fb",
+      "sha256": "c1b6d1510519e0b67497444989f218c8c0d2e1aee20d39145857c53122e9daab",
+      "status": "experimental",
+      "algorithm": "xgboost"
+    },
+    "BTCUSDT/15m/price": {
+      "modelVersion": "BTCUSDT-15m-xgboost-66f2d4e1b52a6b2f",
+      "sha256": "f471a107b08b6c8719c2c743150238a1a02e5afffa0b839da5a202ffc0960aa9",
+      "status": "experimental",
+      "algorithm": "xgboost"
+    },
+    "BTCUSDT/1h/price": {
+      "modelVersion": "BTCUSDT-1h-ridge-9a580100a8bcacd3",
+      "sha256": "7f0b8e7fcebe57c14ac7d472e7816e64b4ebc7c0fa56a05da10fa4b9c91d42f4",
+      "status": "experimental",
+      "algorithm": "ridge"
+    },
+    "ETHUSDT/1m/price": {
+      "modelVersion": "ETHUSDT-1m-random_forest-d5768e4211c8d0d9",
+      "sha256": "4ee5ca44cd992eecb29e7183f9a53a28b61e5132c71d18529c97635bd94e41da",
+      "status": "experimental",
+      "algorithm": "random_forest"
+    },
+    "ETHUSDT/15m/price": {
+      "modelVersion": "ETHUSDT-15m-xgboost-ad4a93c99f2058c6",
+      "sha256": "0c69137808884506ccc72a29db60b7ebc4c1affc4bb0ef87d40920d40d5be343",
+      "status": "experimental",
+      "algorithm": "xgboost"
+    },
+    "ETHUSDT/1h/price": {
+      "modelVersion": "ETHUSDT-1h-lstm-c66c5d874fe597fe",
+      "sha256": "ca63d162cb3209373471cf62f3552c7244061344b43dbf57d746538488b7f11b",
+      "status": "experimental",
+      "algorithm": "lstm"
+    },
+    "SOLUSDT/1m/price": {
+      "modelVersion": "SOLUSDT-1m-lightgbm-46d2c7488fc7f4aa",
+      "sha256": "35b5be0131ddb10616439d2cbaf022edcfc1542202215f57703aeac421ca6d42",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "SOLUSDT/15m/price": {
+      "modelVersion": "SOLUSDT-15m-lightgbm-8279747be4f73607",
+      "sha256": "c4d8f702a0544a7ff747bc063d8c4025322d0d2ee6528be15c17859599f1925e",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "SOLUSDT/1h/price": {
+      "modelVersion": "SOLUSDT-1h-hist_gradient_boosting-3ee512d1291c4422",
+      "sha256": "9a1ea28f2e7fe1d61c142132593b9c34ac0658a06b3741be057d184127d7c44b",
+      "status": "experimental",
+      "algorithm": "hist_gradient_boosting"
+    },
+    "BNBUSDT/1m/price": {
+      "modelVersion": "BNBUSDT-1m-ridge-d6adb5cea5e2883c",
+      "sha256": "c7f5eba145225574865fce5e230b9599e42a03295dc716e379cc51137c1cb989",
+      "status": "experimental",
+      "algorithm": "ridge"
+    },
+    "BNBUSDT/15m/price": {
+      "modelVersion": "BNBUSDT-15m-xgboost-a6ba4a6d06eb3825",
+      "sha256": "ab4c297b6f9afe2fcfa5b602b14e37b22f9cb584fed3b3f2699f7bdc7db9f95c",
+      "status": "experimental",
+      "algorithm": "xgboost"
+    },
+    "BNBUSDT/1h/price": {
+      "modelVersion": "BNBUSDT-1h-random_forest-9b63f55b93ec278d",
+      "sha256": "c7c7a3dfa4a070ed9686b86c758fe0517ec2c437a9c9469d0670ada404932f4c",
+      "status": "experimental",
+      "algorithm": "random_forest"
+    },
+    "XRPUSDT/1m/price": {
+      "modelVersion": "XRPUSDT-1m-xgboost-201669bab05a0b07",
+      "sha256": "620a071cd5f0733b4842ce3dba311152ec21fac7b7004105d835d4a0ceb6821b",
+      "status": "experimental",
+      "algorithm": "xgboost"
+    },
+    "XRPUSDT/15m/price": {
+      "modelVersion": "XRPUSDT-15m-lstm-30da090707e910ab",
+      "sha256": "28d606d7d188016ba1fbae2ee14aa7da449008ea5b604ae19d19b8c0f113b19b",
+      "status": "experimental",
+      "algorithm": "lstm"
+    },
+    "XRPUSDT/1h/price": {
+      "modelVersion": "XRPUSDT-1h-lstm-63f1b40bd137154f",
+      "sha256": "53154546f08c317d7009492ac54d5dfc6460c361b8a2c1b3046a38a00f9fdc1e",
+      "status": "experimental",
+      "algorithm": "lstm"
+    },
+    "ADAUSDT/1m/price": {
+      "modelVersion": "ADAUSDT-1m-lightgbm-a3903dc92782309f",
+      "sha256": "cbe32996d46c2b2980f0046fa0315b20cbb33995889abb0c06be3a043d4992e0",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "ADAUSDT/15m/price": {
+      "modelVersion": "ADAUSDT-15m-xgboost-cc8b2d50aca40b4e",
+      "sha256": "bf67f4ccfa383f537b77010c5472d6960150865b35e1ea12d3fc74343b35662b",
+      "status": "experimental",
+      "algorithm": "xgboost"
+    },
+    "ADAUSDT/1h/price": {
+      "modelVersion": "ADAUSDT-1h-ridge-40dd915541a90f60",
+      "sha256": "4435ba923e1b5ed91f7b5bbcd577d23bc764b37f61dc01ebefe1b770fecb8f6d",
+      "status": "experimental",
+      "algorithm": "ridge"
+    },
+    "DOGEUSDT/1m/price": {
+      "modelVersion": "DOGEUSDT-1m-ridge-41d9c26720ea5622",
+      "sha256": "7d6922635169e11f9199eecdd3f84ee274c0e3523c9e89e11e7577f735f625fc",
+      "status": "experimental",
+      "algorithm": "ridge"
+    },
+    "DOGEUSDT/15m/price": {
+      "modelVersion": "DOGEUSDT-15m-lightgbm-02b3133f019b427c",
+      "sha256": "e4f310ea08eb2d829ccb25157c163f2c63c256e79c7007fc8a9b0a18d054ae43",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "DOGEUSDT/1h/price": {
+      "modelVersion": "DOGEUSDT-1h-lightgbm-e91aa132a295c60f",
+      "sha256": "8716a5eaa3cbfd319fabdccc744c1b88b92d759b5b0a7be1583a8271d3adcdf8",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "LINKUSDT/1m/price": {
+      "modelVersion": "LINKUSDT-1m-lightgbm-fd4621a7f76a3c0d",
+      "sha256": "2697f98bf161e04da03d15e5adb5cbb97a32bb2f852857a11898590e7989041d",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "LINKUSDT/15m/price": {
+      "modelVersion": "LINKUSDT-15m-hist_gradient_boosting-8cea20ef7d7907d3",
+      "sha256": "f1750fa793206c58acf492a5abe6c326f00628d05d16567a5e25e77c58425542",
+      "status": "experimental",
+      "algorithm": "hist_gradient_boosting"
+    },
+    "LINKUSDT/1h/price": {
+      "modelVersion": "LINKUSDT-1h-lstm-2fd7b07c2a0b0feb",
+      "sha256": "21684d75bd2d23364784c6350a1c28789a58fbfdd8a8660c8309e762830126f2",
+      "status": "experimental",
+      "algorithm": "lstm"
+    },
+    "BTCUSDT/1m/direction": {
+      "modelVersion": "BTCUSDT-1m-neutral-lightgbm_regularized-0a8b63befe11",
+      "sha256": "0a8b63befe118ca20162ad7683de2e18b269ba844977c8ff6fefdaae0d2fae62",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "BTCUSDT/1m/volatility": {
+      "modelVersion": "BTCUSDT-1m-har_regularized-61233cc30579",
+      "sha256": "61233cc3057934201848d26c0d85c376eeab843dd332f87018f4742f6d7ee136",
+      "status": "experimental",
+      "algorithm": "har_rv"
+    },
+    "BTCUSDT/15m/direction": {
+      "modelVersion": "BTCUSDT-15m-neutral-ablate-activity-f26f5c5fefe3",
+      "sha256": "f26f5c5fefe3f330c597d35a5f00053d1aeee4e4d33d9c4c4c834b94207be415",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "BTCUSDT/15m/volatility": {
+      "modelVersion": "BTCUSDT-15m-lightgbm_rv-df0394f479d7",
+      "sha256": "df0394f479d774fe9af54eda6e552b5003f03151eb4023e24cf5d4c58b611784",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "BTCUSDT/1h/direction": {
+      "modelVersion": "BTCUSDT-1h-neutral-logistic_36k-87f5c711c2da",
+      "sha256": "87f5c711c2da4791aa21780713223a4a01aeeabe4b42f9b34f326332348d1548",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "BTCUSDT/1h/volatility": {
+      "modelVersion": "BTCUSDT-1h-lightgbm_rv-1db9d22f186f",
+      "sha256": "1db9d22f186f608b320acb5ef247b7c7f94507723c3b8717a692f593cbfe3b29",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "ETHUSDT/1m/direction": {
+      "modelVersion": "ETHUSDT-1m-neutral-lightgbm_regularized-dfb1df084a39",
+      "sha256": "dfb1df084a391d94b9b9960c004a687009faaedc353f0ea4d960daf7f56de305",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "ETHUSDT/1m/volatility": {
+      "modelVersion": "ETHUSDT-1m-xgboost_rv-8ca0441ddd38",
+      "sha256": "8ca0441ddd38da688cd960870ca3b95283eebb77eb28a900f5b89e576ba8de24",
+      "status": "experimental",
+      "algorithm": "xgboost"
+    },
+    "ETHUSDT/15m/direction": {
+      "modelVersion": "ETHUSDT-15m-neutral-ablate-multiscale-c209479e1c9e",
+      "sha256": "c209479e1c9e457dc9b6b0f61f024496a031456a889c1c76df8467b38a70d66e",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "ETHUSDT/15m/volatility": {
+      "modelVersion": "ETHUSDT-15m-lightgbm_rv-8f81f21662e6",
+      "sha256": "8f81f21662e66dd52d2538bef1bd2f4b365a3a2f3f42d33a4aec4e2f06125feb",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "ETHUSDT/1h/direction": {
+      "modelVersion": "ETHUSDT-1h-neutral-ablate-multiscale-862880c6848d",
+      "sha256": "862880c6848d10855b675d677b4f67e4570ae81de84ea5e00de344fc10a184ec",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "ETHUSDT/1h/volatility": {
+      "modelVersion": "ETHUSDT-1h-lightgbm_rv-9dc11c0da78b",
+      "sha256": "9dc11c0da78b42f77d128ecc0feae8ebadcd9e05f254de2b3cd1a28404c7d6b1",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "SOLUSDT/1m/direction": {
+      "modelVersion": "SOLUSDT-1m-neutral-ablate-multiscale-974805e6d409",
+      "sha256": "974805e6d409364a21e7e8288fd0b01e4bb49783d1de01d64215cd9f7aa5ecee",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "SOLUSDT/1m/volatility": {
+      "modelVersion": "SOLUSDT-1m-har-f7f0f214e39c",
+      "sha256": "f7f0f214e39c5c9a66ee987f7a752e78694c524ff016e319b5f0213210465584",
+      "status": "experimental",
+      "algorithm": "har_rv"
+    },
+    "SOLUSDT/15m/direction": {
+      "modelVersion": "SOLUSDT-15m-neutral-ablate-cross_asset-fc0960010ad4",
+      "sha256": "fc0960010ad4deb5a3e948e67f5bc1da0c350e3b3c0fc17deb7ec20b03578d83",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "SOLUSDT/15m/volatility": {
+      "modelVersion": "SOLUSDT-15m-xgboost_rv-bfc85dd22010",
+      "sha256": "bfc85dd2201045049fd13ac4e2c51c7454ae6198be3059a3ae41f448a25062b8",
+      "status": "experimental",
+      "algorithm": "xgboost"
+    },
+    "SOLUSDT/1h/direction": {
+      "modelVersion": "SOLUSDT-1h-neutral-forest-3d465634b221",
+      "sha256": "3d465634b22166c744b5a63bb2377523e5c5258d15f57e603c88b85324bf71af",
+      "status": "experimental",
+      "algorithm": "random_forest"
+    },
+    "SOLUSDT/1h/volatility": {
+      "modelVersion": "SOLUSDT-1h-lightgbm_rv-6aa3618be857",
+      "sha256": "6aa3618be857b2f97ca318c97f33e644e798c807bd5067e490f22b0fa865329f",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "BNBUSDT/1m/direction": {
+      "modelVersion": "BNBUSDT-1m-neutral-ablate-cross_asset-59fa9daf141b",
+      "sha256": "59fa9daf141b3ee91df5d3e5de87fb8855294936be725fbd1214117215956f70",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "BNBUSDT/1m/volatility": {
+      "modelVersion": "BNBUSDT-1m-har-41a796a87511",
+      "sha256": "41a796a87511a88c80ef88e267a84cf973a4d6865c47a10638bb186882719fe9",
+      "status": "experimental",
+      "algorithm": "har_rv"
+    },
+    "BNBUSDT/15m/direction": {
+      "modelVersion": "BNBUSDT-15m-neutral-ablate-multiscale-f015fbd47f84",
+      "sha256": "f015fbd47f84ba4a5c0501afe340213657cc57b669218e0b87892b2335ad4cb2",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "BNBUSDT/15m/volatility": {
+      "modelVersion": "BNBUSDT-15m-lightgbm_rv-fe8d3d179143",
+      "sha256": "fe8d3d1791433d4f91e5424e718e6e9c71a3d3a542f704f0647c77b2f2f75bc1",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "BNBUSDT/1h/direction": {
+      "modelVersion": "BNBUSDT-1h-neutral-ablate-structure-39281b6eccb8",
+      "sha256": "39281b6eccb8ba920e52c0aa4b5cf1bdecd214e643dac951aec8217a5c66719c",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "BNBUSDT/1h/volatility": {
+      "modelVersion": "BNBUSDT-1h-lightgbm_rv-225fc12c5547",
+      "sha256": "225fc12c5547c11cfe895fde1f704bf73af39ce78c7ae750634640a3d8199787",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "XRPUSDT/1m/direction": {
+      "modelVersion": "XRPUSDT-1m-neutral-ablate-structure-1562298707fc",
+      "sha256": "1562298707fc2be52b7e5c00aa55e26991797bfbd8b08b2b170e564bfcdf038d",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "XRPUSDT/1m/volatility": {
+      "modelVersion": "XRPUSDT-1m-xgboost_rv-ac56f72146ff",
+      "sha256": "ac56f72146ff2baa52bd8f0f36a2bb2bf0c4daf3f9ddad90e4dbb22abeca6ec1",
+      "status": "experimental",
+      "algorithm": "xgboost"
+    },
+    "XRPUSDT/15m/direction": {
+      "modelVersion": "XRPUSDT-15m-neutral-ablate-multiscale-b11b80720418",
+      "sha256": "b11b8072041813cd3f043c8024438ba5feea688360f94a512040898d34db3783",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "XRPUSDT/15m/volatility": {
+      "modelVersion": "XRPUSDT-15m-xgboost_rv-ad3b11e731f7",
+      "sha256": "ad3b11e731f799b37430149663f42dbedd9286d5b7228566096b78fe6680211f",
+      "status": "experimental",
+      "algorithm": "xgboost"
+    },
+    "XRPUSDT/1h/direction": {
+      "modelVersion": "XRPUSDT-1h-neutral-xgboost-ab53a86e7827",
+      "sha256": "ab53a86e78279269e93b03f76ea02bc733a194d6074d7eb53def5e0dedb0c7f0",
+      "status": "experimental",
+      "algorithm": "xgboost"
+    },
+    "XRPUSDT/1h/volatility": {
+      "modelVersion": "XRPUSDT-1h-lightgbm_rv-e8fefbf8d002",
+      "sha256": "e8fefbf8d00235afb707545871dd7ab4857a1a4aeadabdcb310e840045699f5b",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "ADAUSDT/1m/direction": {
+      "modelVersion": "ADAUSDT-1m-neutral-ablate-activity-786a74a0c37e",
+      "sha256": "786a74a0c37e37cc3f49595d89c7e5f9adf5bfad1a38fa2b88e2010bc77aa435",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "ADAUSDT/1m/volatility": {
+      "modelVersion": "ADAUSDT-1m-xgboost_rv-4e4c1b62e6b1",
+      "sha256": "4e4c1b62e6b1e7d258d8c14ccec8ebc7c3b023c53970190ff15b228ad0f295f6",
+      "status": "experimental",
+      "algorithm": "xgboost"
+    },
+    "ADAUSDT/15m/direction": {
+      "modelVersion": "ADAUSDT-15m-neutral-logistic_36k-630f20498fc1",
+      "sha256": "630f20498fc1fbff2ee88bf120d0ee7d2c4298ccea8b240f3856328b5794d646",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "ADAUSDT/15m/volatility": {
+      "modelVersion": "ADAUSDT-15m-xgboost_rv-e83cf166f7cb",
+      "sha256": "e83cf166f7cb3ec86b5e501c8f7e2a314ff7b008143e1432df341911bf8ee236",
+      "status": "experimental",
+      "algorithm": "xgboost"
+    },
+    "ADAUSDT/1h/direction": {
+      "modelVersion": "ADAUSDT-1h-neutral-ablate-clock-fe770219814d",
+      "sha256": "fe770219814dcf5bfeb895edbe3b0834a943779ae9a5409a669952ec2aa13d84",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "ADAUSDT/1h/volatility": {
+      "modelVersion": "ADAUSDT-1h-lightgbm_rv-73cfb3e7d4e4",
+      "sha256": "73cfb3e7d4e4a1d52c58bf349458834e8852ef314ee6c221ba54b118cdf502cc",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "DOGEUSDT/1m/direction": {
+      "modelVersion": "DOGEUSDT-1m-neutral-ablate-multiscale-37f020ee42df",
+      "sha256": "37f020ee42dfcdbdfd809cf8acf2ddba343320f72280e8190518fbf0bf2f7e7f",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "DOGEUSDT/1m/volatility": {
+      "modelVersion": "DOGEUSDT-1m-lightgbm_rv-172ba9be34a3",
+      "sha256": "172ba9be34a32f5593c0f72d1841612eef0100151124e4682df0807b1581f331",
+      "status": "experimental",
+      "algorithm": "lightgbm"
+    },
+    "DOGEUSDT/15m/direction": {
+      "modelVersion": "DOGEUSDT-15m-neutral-ablate-multiscale-faaf74929f31",
+      "sha256": "faaf74929f31aa60922b6d8de471fa96b6b92ff31c0aa49e2bf5173e16fa76b5",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "DOGEUSDT/15m/volatility": {
+      "modelVersion": "DOGEUSDT-15m-rich-rv-trend-bd2af896c11b",
+      "sha256": "bd2af896c11b9c2f01def4ae917df8e1c2046d161d0f23e182a5568cfa0a7abd",
+      "status": "experimental",
+      "algorithm": "har_rv"
+    },
+    "DOGEUSDT/1h/direction": {
+      "modelVersion": "DOGEUSDT-1h-neutral-ablate-multiscale-cf744807b669",
+      "sha256": "cf744807b669b4b4effe69a339e06c7bd3d369d0f20c5cd044a89ba8f687fefb",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "DOGEUSDT/1h/volatility": {
+      "modelVersion": "DOGEUSDT-1h-rich-rv-structure-70ab404b940f",
+      "sha256": "70ab404b940f72174ff178f6d0477febd05a13d1bd90e4867913f29e58737ade",
+      "status": "experimental",
+      "algorithm": "har_rv"
+    },
+    "LINKUSDT/1m/direction": {
+      "modelVersion": "LINKUSDT-1m-neutral-ablate-structure-a072033f578f",
+      "sha256": "a072033f578fbf77efb31cce52359de7cfe5413e9c86445a3519b5fffbc5d7d8",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "LINKUSDT/1m/volatility": {
+      "modelVersion": "LINKUSDT-1m-har_regularized-0541de1616d0",
+      "sha256": "0541de1616d0ebce5d566e99b3aa8868cb47b4a1a4a37f009ff5720e6f6ce5c9",
+      "status": "experimental",
+      "algorithm": "har_rv"
+    },
+    "LINKUSDT/15m/direction": {
+      "modelVersion": "LINKUSDT-15m-neutral-ablate-structure-3c9ac8345a52",
+      "sha256": "3c9ac8345a52b68dae8daf254bebdc7d956e6a4738738d859b5632458fb945d1",
+      "status": "experimental",
+      "algorithm": "logistic"
+    },
+    "LINKUSDT/15m/volatility": {
+      "modelVersion": "LINKUSDT-15m-rich-rv-structure-0eeecd6b842e",
+      "sha256": "0eeecd6b842e7c53e5cbb90b8ecf3ad659800cf2fff021bd6ddcddb7cfa5cd5a",
+      "status": "experimental",
+      "algorithm": "har_rv"
+    },
+    "LINKUSDT/1h/direction": {
+      "modelVersion": "LINKUSDT-1h-neutral-xgboost-492ef9b2e680",
+      "sha256": "492ef9b2e6802e84cbc3476ad30b46dadfe8ff87c34904fcf5a023ee535f6c6c",
+      "status": "experimental",
+      "algorithm": "xgboost"
+    },
+    "LINKUSDT/1h/volatility": {
+      "modelVersion": "LINKUSDT-1h-rich-rv-trend-0b1b40b2cd9a",
+      "sha256": "0b1b40b2cd9acf0ec7e7d2d5e564f326fab74be6642a3c7d6988fe70ce3d8589",
+      "status": "experimental",
+      "algorithm": "har_rv"
+    }
+  },
+  "selectedDailyModels": [
+    {
+      "algorithm": "ridge",
+      "checksum": "8319b30c677fc55d8455e24f324b8056f7dbfe7410c00f7372d5ae1b0fc50df9",
+      "id": "BTCUSDT-ridge-7671132eb37a50b5c8e5",
+      "symbol": "BTCUSDT"
+    },
+    {
+      "algorithm": "gradient_boosting",
+      "checksum": "983d3a433ed54cade0bc84ee0d58584291f28d0385fe8f1bea156e391ebacd80",
+      "id": "ETHUSDT-gradient_boosting-be43b302066eda265a44",
+      "symbol": "ETHUSDT"
+    },
+    {
+      "algorithm": "ridge",
+      "checksum": "2a97fe49b6e0a26fd527a402527c2420192763ec6530c9eab630a2dc5d8bf7c6",
+      "id": "SOLUSDT-ridge-c9940632afaaae4c2475",
+      "symbol": "SOLUSDT"
+    },
+    {
+      "algorithm": "gradient_boosting",
+      "checksum": "125f351c5c5690aa4e4e50bd9d6f0e7ae523016c1b1972734d715852345c364d",
+      "id": "BNBUSDT-gradient_boosting-797bacb4a4944fcb4874",
+      "symbol": "BNBUSDT"
+    },
+    {
+      "algorithm": "gradient_boosting",
+      "checksum": "40efbae40c28dd456fee5aa94951657811ec25995a3bb9e1449c6b8a4a7e3dff",
+      "id": "XRPUSDT-gradient_boosting-9ff4e088f3257dc7c960",
+      "symbol": "XRPUSDT"
+    },
+    {
+      "algorithm": "gradient_boosting",
+      "checksum": "84148878bc7525a2d08c6f48c6cf5809114e98a27a574d7a9fdb0cbae264e97f",
+      "id": "ADAUSDT-gradient_boosting-0ed7c09634fd2b4ee9ce",
+      "symbol": "ADAUSDT"
+    },
+    {
+      "algorithm": "random_forest",
+      "checksum": "1deccc1a2fea6bee5deb31d39c500b55efc56862cc24d165db023a67fc0ca782",
+      "id": "DOGEUSDT-random_forest-33b77b4d90236b1d13c5",
+      "symbol": "DOGEUSDT"
+    },
+    {
+      "algorithm": "ridge",
+      "checksum": "6536f689fc91aa0d98fd4e553f65853fc787ff03bd3da6e58d65fa06574629c0",
+      "id": "LINKUSDT-ridge-29b3fedf6b084754449a",
+      "symbol": "LINKUSDT"
+    }
+  ],
+  "dailySqlite": {
+    "integrity": "ok",
+    "foreignKeyViolations": 0,
+    "modelCount": 8
+  },
+  "minuteComparisonPerInvocation": {
+    "fields": 2556,
+    "exactDifferences": 12,
+    "maxAbsoluteFloatDifference": 7.771561172376096e-16,
+    "maxRelativeFloatDifference": 2.9040815213231704e-15,
+    "floatExamples": [
+      {
+        "path": "$[0].forecasts[17].predictedLogReturn",
+        "actual": -0.0005600144417048453,
+        "reference": -0.0005600144417048454
+      },
+      {
+        "path": "$[0].forecasts[18].predictedLogReturn",
+        "actual": -0.0009864356462495505,
+        "reference": -0.0009864356462495508
+      },
+      {
+        "path": "$[1].forecasts[8].direction.probabilities.down",
+        "actual": 0.2381394303999212,
+        "reference": 0.23813943039992114
+      },
+      {
+        "path": "$[1].forecasts[8].direction.probabilities.up",
+        "actual": 0.2751272078095594,
+        "reference": 0.2751272078095593
+      },
+      {
+        "path": "$[1].forecasts[9].direction.probabilities.down",
+        "actual": 0.26760823053049776,
+        "reference": 0.267608230530497
+      },
+      {
+        "path": "$[1].forecasts[9].direction.probabilities.neutral",
+        "actual": 0.4539228484505688,
+        "reference": 0.4539228484505695
+      },
+      {
+        "path": "$[1].forecasts[9].direction.probabilities.up",
+        "actual": 0.27846892101893356,
+        "reference": 0.2784689210189334
+      },
+      {
+        "path": "$[1].forecasts[16].direction.probabilities.down",
+        "actual": 0.2069975795464204,
+        "reference": 0.20699757954642026
+      },
+      {
+        "path": "$[1].forecasts[16].direction.probabilities.neutral",
+        "actual": 0.5162380156798513,
+        "reference": 0.5162380156798515
+      },
+      {
+        "path": "$[1].forecasts[17].direction.probabilities.down",
+        "actual": 0.3081380786846021,
+        "reference": 0.30813807868460197
+      },
+      {
+        "path": "$[1].forecasts[17].direction.probabilities.neutral",
+        "actual": 0.4753577088134621,
+        "reference": 0.47535770881346223
+      },
+      {
+        "path": "$[1].forecasts[17].direction.probabilities.up",
+        "actual": 0.21650421250193588,
+        "reference": 0.21650421250193583
+      }
+    ]
+  },
+  "dailyComparison": {
+    "fields": 120,
+    "exactDifferences": 0,
+    "maxAbsoluteFloatDifference": 0.0,
+    "maxRelativeFloatDifference": 0.0,
+    "floatExamples": []
+  },
+  "dailyOfflineMs": 1704.5190890000868,
+  "dailySourceUnchanged": true,
+  "liveMinute": {
+    "1024": {
+      "scope": "local Linux image with real public Binance; S3 is a local surrogate; no AWS deployment or billing measurement",
+      "runs": [
+        {
+          "kind": "cold",
+          "handlerMs": 11552.55671299983,
+          "initializationAndHandlerMs": 13585.392688999946,
+          "peakRssMiB": 206.234375,
+          "binanceRequests": 16,
+          "availableCounts": {
+            "forecasts-v2": 24,
+            "objective-forecasts": 48
+          },
+          "s3Gets": 77,
+          "s3Puts": 4,
+          "failure": null
+        },
+        {
+          "kind": "warm",
+          "handlerMs": 10221.128496999881,
+          "initializationAndHandlerMs": null,
+          "peakRssMiB": 207.3125,
+          "binanceRequests": 16,
+          "availableCounts": {
+            "forecasts-v2": 24,
+            "objective-forecasts": 48
+          },
+          "s3Gets": 2,
+          "s3Puts": 4,
+          "failure": null
+        },
+        {
+          "kind": "warm",
+          "handlerMs": 10203.64104700002,
+          "initializationAndHandlerMs": null,
+          "peakRssMiB": 208.0859375,
+          "binanceRequests": 16,
+          "availableCounts": {
+            "forecasts-v2": 24,
+            "objective-forecasts": 48
+          },
+          "s3Gets": 2,
+          "s3Puts": 4,
+          "failure": null
+        }
+      ],
+      "peakRssMiB": 210.40625,
+      "sourceUnchanged": true
+    },
+    "1536": {
+      "scope": "local Linux image with real public Binance; S3 is a local surrogate; no AWS deployment or billing measurement",
+      "runs": [
+        {
+          "kind": "cold",
+          "handlerMs": 11157.408997999937,
+          "initializationAndHandlerMs": 12385.182901999997,
+          "peakRssMiB": 207.69921875,
+          "binanceRequests": 16,
+          "availableCounts": {
+            "forecasts-v2": 24,
+            "objective-forecasts": 48
+          },
+          "s3Gets": 77,
+          "s3Puts": 4,
+          "failure": null
+        },
+        {
+          "kind": "warm",
+          "handlerMs": 9669.787973999973,
+          "initializationAndHandlerMs": null,
+          "peakRssMiB": 208.484375,
+          "binanceRequests": 16,
+          "availableCounts": {
+            "forecasts-v2": 24,
+            "objective-forecasts": 48
+          },
+          "s3Gets": 2,
+          "s3Puts": 4,
+          "failure": null
+        },
+        {
+          "kind": "warm",
+          "handlerMs": 9913.499229000081,
+          "initializationAndHandlerMs": null,
+          "peakRssMiB": 209.34375,
+          "binanceRequests": 16,
+          "availableCounts": {
+            "forecasts-v2": 24,
+            "objective-forecasts": 48
+          },
+          "s3Gets": 2,
+          "s3Puts": 4,
+          "failure": null
+        }
+      ],
+      "peakRssMiB": 212.1796875,
+      "sourceUnchanged": true
+    },
+    "2048": {
+      "scope": "local Linux image with real public Binance; S3 is a local surrogate; no AWS deployment or billing measurement",
+      "runs": [
+        {
+          "kind": "cold",
+          "handlerMs": 11135.029903000031,
+          "initializationAndHandlerMs": 13077.492818999872,
+          "peakRssMiB": 206.78515625,
+          "binanceRequests": 16,
+          "availableCounts": {
+            "forecasts-v2": 24,
+            "objective-forecasts": 48
+          },
+          "s3Gets": 77,
+          "s3Puts": 4,
+          "failure": null
+        },
+        {
+          "kind": "warm",
+          "handlerMs": 9554.435543000181,
+          "initializationAndHandlerMs": null,
+          "peakRssMiB": 207.65625,
+          "binanceRequests": 16,
+          "availableCounts": {
+            "forecasts-v2": 24,
+            "objective-forecasts": 48
+          },
+          "s3Gets": 2,
+          "s3Puts": 4,
+          "failure": null
+        },
+        {
+          "kind": "warm",
+          "handlerMs": 9359.423284000059,
+          "initializationAndHandlerMs": null,
+          "peakRssMiB": 208.44140625,
+          "binanceRequests": 16,
+          "availableCounts": {
+            "forecasts-v2": 24,
+            "objective-forecasts": 48
+          },
+          "s3Gets": 2,
+          "s3Puts": 4,
+          "failure": null
+        }
+      ],
+      "peakRssMiB": 210.6953125,
+      "sourceUnchanged": true
+    }
+  },
+  "liveDaily": {
+    "scope": "local Linux image with real public Binance; S3 is a local surrogate; no AWS deployment or billing measurement",
+    "handlerMs": 14344.514810999954,
+    "processAndHandlerMs": 15806.130660000008,
+    "peakRssMiB": 180.23046875,
+    "s3Gets": 78,
+    "s3Puts": 4,
+    "sourceUnchanged": true
+  },
+  "serialMinuteBaseline": {
+    "handlerMs": 35442.23392499998,
+    "processAndHandlerMs": 39064.039138999986,
+    "peakRssMiB": 199.359375,
+    "sourceUnchanged": true
+  },
+  "pricingSources": {
+    "AWSLambda": {
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSLambda/current/eu-north-1/index.json",
+      "publicationDate": "2026-11-25T20:57:55Z",
+      "rates": [
+        {
+          "usageType": "EUN1-Lambda-GB-Second",
+          "operation": "",
+          "description": "USD 0.0000166667 per Second for Lambda-GB-Second in EU (Stockholm)-Tier-1",
+          "unit": "Lambda-GB-Second",
+          "usd": "0.0000166667",
+          "beginRange": "0",
+          "endRange": "6000000000"
+        },
+        {
+          "usageType": "EUN1-Lambda-GB-Second",
+          "operation": "",
+          "description": "USD 0.0000150000 per Second for Lambda-GB-Second in EU (Stockholm)-Tier-2",
+          "unit": "Lambda-GB-Second",
+          "usd": "0.0000150000",
+          "beginRange": "6000000000",
+          "endRange": "15000000000"
+        },
+        {
+          "usageType": "EUN1-Lambda-GB-Second",
+          "operation": "",
+          "description": "USD 0.0000133334 per Second for Lambda-GB-Second in EU (Stockholm)-Tier-3",
+          "unit": "Lambda-GB-Second",
+          "usd": "0.0000133334",
+          "beginRange": "15000000000",
+          "endRange": "Inf"
+        },
+        {
+          "usageType": "EUN1-Request",
+          "operation": "",
+          "description": "USD 2.0E-7 per Requests for Request in EU (Stockholm)",
+          "unit": "Request",
+          "usd": "0.0000002000",
+          "beginRange": "0",
+          "endRange": "Inf"
+        },
+        {
+          "usageType": "Global-Lambda-GB-Second",
+          "operation": "",
+          "description": "AWS Lambda - Compute Free Tier - 400,000 GB-Seconds",
+          "unit": "Lambda-GB-Second",
+          "usd": "0.0000000000",
+          "beginRange": "0",
+          "endRange": "400000"
+        }
+      ]
+    },
+    "AmazonApiGateway": {
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonApiGateway/current/eu-north-1/index.json",
+      "publicationDate": "2026-11-23T17:45:59Z",
+      "rates": [
+        {
+          "usageType": "EUN1-ApiGatewayHttpRequest",
+          "operation": "ApiGatewayHttpApi",
+          "description": "$1.06/million requests - API Gateway HTTP API (first 300 million)",
+          "unit": "Requests",
+          "usd": "0.0000010600",
+          "beginRange": "0",
+          "endRange": "300000000"
+        },
+        {
+          "usageType": "EUN1-ApiGatewayHttpRequest",
+          "operation": "ApiGatewayHttpApi",
+          "description": "$0.96/million requests - API Gateway HTTP API (more than 300 million)",
+          "unit": "Requests",
+          "usd": "0.0000009600",
+          "beginRange": "300000000",
+          "endRange": "Inf"
+        }
+      ]
+    },
+    "AmazonS3": {
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/eu-north-1/index.json",
+      "publicationDate": "2026-11-29T21:33:00Z",
+      "rates": [
+        {
+          "usageType": "EUN1-Tables-TimedStorage-ByteHrs",
+          "operation": "",
+          "description": "$0.0265 per GB-Mo for First 50 TB of Storage in S3 Table Buckets in EU (Stockholm)",
+          "unit": "GB-Mo",
+          "usd": "0.0265000000",
+          "beginRange": "0",
+          "endRange": "51200"
+        },
+        {
+          "usageType": "EUN1-Tables-TimedStorage-ByteHrs",
+          "operation": "",
+          "description": "$0.0253 per GB-Mo for Next 450 TB of Storage in S3 Table Buckets in EU (Stockholm)",
+          "unit": "GB-Mo",
+          "usd": "0.0253000000",
+          "beginRange": "51200",
+          "endRange": "512000"
+        },
+        {
+          "usageType": "EUN1-Tables-TimedStorage-ByteHrs",
+          "operation": "",
+          "description": "$0.0242 per GB-Mo for Over 500 TB of Storage in S3 Table Buckets in EU (Stockholm)",
+          "unit": "GB-Mo",
+          "usd": "0.0242000000",
+          "beginRange": "512000",
+          "endRange": "Inf"
+        },
+        {
+          "usageType": "EUN1-Annotation-TimedStorage-ByteHrs",
+          "operation": "",
+          "description": "$0.023 per GB-Mo of Storage in Annotations ",
+          "unit": "GB-Mo",
+          "usd": "0.0230000000",
+          "beginRange": "0",
+          "endRange": "Inf"
+        },
+        {
+          "usageType": "EUN1-Requests-Tier1",
+          "operation": "",
+          "description": "$0.005 per 1,000 PUT, COPY, POST, or LIST requests",
+          "unit": "Requests",
+          "usd": "0.0000050000",
+          "beginRange": "0",
+          "endRange": "Inf"
+        },
+        {
+          "usageType": "EUN1-TimedStorage-ByteHrs",
+          "operation": "",
+          "description": "$0.023 per GB - first 50 TB / month of storage used",
+          "unit": "GB-Mo",
+          "usd": "0.0230000000",
+          "beginRange": "0",
+          "endRange": "51200"
+        },
+        {
+          "usageType": "EUN1-TimedStorage-ByteHrs",
+          "operation": "",
+          "description": "$0.022 per GB - next 450 TB / month of storage used",
+          "unit": "GB-Mo",
+          "usd": "0.0220000000",
+          "beginRange": "51200",
+          "endRange": "512000"
+        },
+        {
+          "usageType": "EUN1-TimedStorage-ByteHrs",
+          "operation": "",
+          "description": "$0.021 per GB - storage used / month over 500 TB",
+          "unit": "GB-Mo",
+          "usd": "0.0210000000",
+          "beginRange": "512000",
+          "endRange": "Inf"
+        },
+        {
+          "usageType": "EUN1-Files-TimedStorage-ByteHrs",
+          "operation": "Storage",
+          "description": "$0.30 per GB-Mo of Storage in Files ",
+          "unit": "GB-Mo",
+          "usd": "0.3000000000",
+          "beginRange": "0",
+          "endRange": "Inf"
+        },
+        {
+          "usageType": "EUN1-Requests-Tier2",
+          "operation": "",
+          "description": "$0.004 per 10,000 GET and all other requests",
+          "unit": "Requests",
+          "usd": "0.0000004000",
+          "beginRange": "0",
+          "endRange": "Inf"
+        },
+        {
+          "usageType": "EUN1-Tables-Requests-Tier2",
+          "operation": "",
+          "description": "$0.0004 per 1,000 GET and All Other Requests to S3 Table Buckets in EU (Stockholm)",
+          "unit": "Requests",
+          "usd": "0.0000004000",
+          "beginRange": "0",
+          "endRange": "Inf"
+        },
+        {
+          "usageType": "EUN1-Tables-Requests-Tier1",
+          "operation": "",
+          "description": "$0.005 per 1,000 PUT Requests/COPY/POST or LIST Requests to S3 Table Buckets in EU (Stockholm)",
+          "unit": "Requests",
+          "usd": "0.0000050000",
+          "beginRange": "0",
+          "endRange": "Inf"
+        },
+        {
+          "usageType": "EUN1-Vectors-TimedStorage-ByteHrs",
+          "operation": "VectorsStorage",
+          "description": "$0.06 per GB-Mo of Storage in Vectors ",
+          "unit": "GB-Mo",
+          "usd": "0.0600000000",
+          "beginRange": "0",
+          "endRange": "Inf"
+        }
+      ]
+    },
+    "AmazonCloudWatch": {
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudWatch/current/eu-north-1/index.json",
+      "publicationDate": "2026-11-25T15:02:40Z",
+      "rates": [
+        {
+          "usageType": "EUN1-TimedStorage-ByteHrs",
+          "operation": "",
+          "description": "$0.028 per GB-mo of log storage - EU (Stockholm)",
+          "unit": "GB-Mo",
+          "usd": "0.0280000000",
+          "beginRange": "0",
+          "endRange": "Inf"
+        },
+        {
+          "usageType": "Global-DataProcessing-Bytes",
+          "operation": "PutLogEvents",
+          "description": "Global",
+          "unit": "GB",
+          "usd": "0.0000000000",
+          "beginRange": "0",
+          "endRange": "5"
+        },
+        {
+          "usageType": "Global-TimedStorage-ByteHrs",
+          "operation": "",
+          "description": "Global",
+          "unit": "GB-Mo",
+          "usd": "0.0000000000",
+          "beginRange": "0",
+          "endRange": "5"
+        },
+        {
+          "usageType": "EUN1-DataProcessing-Bytes",
+          "operation": "PutLogEvents",
+          "description": "$0.54 per GB custom log data ingested in Standard log class - EU (Stockholm)",
+          "unit": "GB",
+          "usd": "0.5400000000",
+          "beginRange": "0",
+          "endRange": "Inf"
+        }
+      ]
+    },
+    "AmazonECS": {
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonECS/current/eu-north-1/index.json",
+      "publicationDate": "2026-11-25T15:02:50Z",
+      "rates": [
+        {
+          "usageType": "EUN1-Fargate-vCPU-Hours:perCPU",
+          "operation": "",
+          "description": "AWS Fargate - vCPU  - EU (Stockholm)",
+          "unit": "hours",
+          "usd": "0.0445000000",
+          "beginRange": "0",
+          "endRange": "Inf"
+        },
+        {
+          "usageType": "EUN1-Fargate-GB-Hours",
+          "operation": "",
+          "description": "AWS Fargate - Memory  - EU (Stockholm)",
+          "unit": "hours",
+          "usd": "0.0049000000",
+          "beginRange": "0",
+          "endRange": "Inf"
+        }
+      ]
+    },
+    "AmazonECR": {
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonECR/current/eu-north-1/index.json",
+      "publicationDate": "2026-12-03T14:42:04Z",
+      "rates": [
+        {
+          "usageType": "EUN1-TimedStorage-ByteHrs",
+          "operation": "",
+          "description": "USD 0.1 per GB-Mo for TimedStorage-ByteHrs in EU (Stockholm)",
+          "unit": "GB-Mo",
+          "usd": "0.1000000000",
+          "beginRange": "0",
+          "endRange": "Inf"
+        }
+      ]
+    },
+    "AmazonCloudFront": {
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudFront/current/index.json",
+      "publicationDate": "2026-10-19T15:05:00Z",
+      "rates": [
+        {
+          "usageType": "EU-DataTransfer-Out-Bytes",
+          "operation": "",
+          "description": "$0.085 per GB - first 10 TB / month data transfer out",
+          "unit": "GB",
+          "usd": "0.0850000000",
+          "beginRange": "0",
+          "endRange": "10240"
+        },
+        {
+          "usageType": "EU-DataTransfer-Out-Bytes",
+          "operation": "",
+          "description": "$0.080 per GB - next 40 TB / month data transfer out",
+          "unit": "GB",
+          "usd": "0.0800000000",
+          "beginRange": "10240",
+          "endRange": "51200"
+        },
+        {
+          "usageType": "EU-DataTransfer-Out-Bytes",
+          "operation": "",
+          "description": "$0.060 per GB - next 100 TB / month data transfer out",
+          "unit": "GB",
+          "usd": "0.0600000000",
+          "beginRange": "51200",
+          "endRange": "153600"
+        },
+        {
+          "usageType": "EU-DataTransfer-Out-Bytes",
+          "operation": "",
+          "description": "$0.040 per GB - next 350 TB / month data transfer out",
+          "unit": "GB",
+          "usd": "0.0400000000",
+          "beginRange": "153600",
+          "endRange": "512000"
+        },
+        {
+          "usageType": "EU-DataTransfer-Out-Bytes",
+          "operation": "",
+          "description": "$0.030 per GB - next 524 TB / month data transfer out",
+          "unit": "GB",
+          "usd": "0.0300000000",
+          "beginRange": "512000",
+          "endRange": "1048576"
+        },
+        {
+          "usageType": "EU-DataTransfer-Out-Bytes",
+          "operation": "",
+          "description": "$0.025 per GB - next 4 PB / month data transfer out",
+          "unit": "GB",
+          "usd": "0.0250000000",
+          "beginRange": "1048576",
+          "endRange": "5242880"
+        },
+        {
+          "usageType": "EU-DataTransfer-Out-Bytes",
+          "operation": "",
+          "description": "$0.020 per GB - data transfer out / month over 5 PB",
+          "unit": "GB",
+          "usd": "0.0200000000",
+          "beginRange": "5242880",
+          "endRange": "Inf"
+        },
+        {
+          "usageType": "EU-Requests-Tier2-HTTPS",
+          "operation": "",
+          "description": "$0.0120 per 10,000 HTTPS Requests",
+          "unit": "Requests",
+          "usd": "0.0000012000",
+          "beginRange": "0",
+          "endRange": "Inf"
+        }
+      ]
+    }
+  }
+}

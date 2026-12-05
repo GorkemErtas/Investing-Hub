@@ -22,10 +22,17 @@ RUN npm ci --omit=dev --ignore-scripts --workspace backend --workspace shared &&
 
 FROM python:3.13-slim-bookworm AS python-dependencies
 COPY ml/requirements*.txt /tmp/
-RUN python -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt
+RUN python -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir --upgrade -r /tmp/requirements-build.txt \
+    && /opt/venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt \
+    && /opt/venv/bin/python -m pip check \
+    && /opt/venv/bin/python -m pip uninstall -y pip setuptools
 
 # EC2 targets reuse the existing workspace build; the default Railway target stays last.
 FROM node:24-bookworm-slim AS ec2-api
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* /usr/local/lib/node_modules/npm /opt/yarn* \
+       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/yarn /usr/local/bin/yarnpkg
 WORKDIR /app
 ENV NODE_ENV=production PORT=5000 NODE_OPTIONS=--max-old-space-size=192
 COPY --from=node-dependencies /app/node_modules ./node_modules
@@ -49,11 +56,16 @@ FROM python:3.13-slim-bookworm AS ec2-python-dependencies
 ARG ML_INSTALL_TORCH=false
 COPY ml/requirements*.txt /tmp/
 RUN python -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir --upgrade -r /tmp/requirements-build.txt \
     && /opt/venv/bin/pip install --no-cache-dir -r /tmp/requirements-inference.txt \
-    && if [ "$ML_INSTALL_TORCH" = true ]; then /opt/venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt; fi
+    && if [ "$ML_INSTALL_TORCH" = true ]; then /opt/venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt; fi \
+    && /opt/venv/bin/python -m pip check \
+    && /opt/venv/bin/python -m pip uninstall -y pip setuptools
 
 FROM python:3.13-slim-bookworm AS ec2-ml
-RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 libatomic1 libgomp1 \
+RUN python -m pip uninstall -y pip setuptools
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends libstdc++6 libatomic1 libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 investing && useradd --uid 10001 --gid investing --no-create-home investing
 WORKDIR /app
@@ -81,7 +93,9 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
 CMD ["python", "deploy/ec2/runtime.py"]
 
 FROM python:3.13-slim-bookworm
-RUN apt-get update && apt-get install -y --no-install-recommends tini gosu libstdc++6 libatomic1 libgomp1 \
+RUN python -m pip uninstall -y pip setuptools
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends tini gosu libstdc++6 libatomic1 libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 investing && useradd --uid 10001 --gid investing --no-create-home investing
 COPY --from=build /usr/local/bin/node /usr/local/bin/node

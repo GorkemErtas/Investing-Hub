@@ -1,4 +1,13 @@
 {
+  "snapshots": {
+    "historical": "Historical snapshot",
+    "notice": "Saved experimental model output for this portfolio demonstration. It is not a live forecast. Live market prices are shown separately.",
+    "expired": "Expired — historical example only.",
+    "recorded": "Recorded example — never a live trading signal.",
+    "recordedTime": "Recorded generation / replay as-of time (UTC)",
+    "reload": "Reload saved snapshot",
+    "dailyDescription": "Historical next-day model outputs, with their original generation and target times."
+  },
   "objectiveForecast": {
     "priceRmse": "Historical return RMSE",
     "wideInterval": "This volatility interval is very wide and provides little precision.",

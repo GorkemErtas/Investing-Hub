@@ -6,6 +6,7 @@ import { forecastHorizonSchema, type ForecastHorizon } from '@investing-hub/shar
 import { useForecast, useObjectiveForecast } from '../lib/api';
 import { money, percent, utc } from '../lib/format';
 import { ErrorState, Skeleton } from './ui';
+import { portfolioDemo } from '../lib/apiOrigin';
 
 function PriceProjection({
   symbol,
@@ -22,12 +23,18 @@ function PriceProjection({
   const available =
     !query.isError &&
     f?.status === 'experimental' &&
-    !f.stale &&
-    Date.parse(f.targetTime!) > clock &&
-    clock - Date.parse(f.sourceCandleTime!) <= 90000 &&
-    Date.parse(f.generatedAt) <= clock;
+    (portfolioDemo ||
+      (!f.stale &&
+        Date.parse(f.targetTime!) > clock &&
+        clock - Date.parse(f.sourceCandleTime!) <= 90000 &&
+        Date.parse(f.generatedAt) <= clock));
   return (
     <div className="price-projection">
+      {portfolioDemo && (
+        <p className="notice">
+          {t('snapshots.historical')} · {t('snapshots.notice')}
+        </p>
+      )}
       <p className="forecast-note">{t('objectiveForecast.priceDisclosure')}</p>
       {query.isPending ? (
         <Skeleton rows={2} />
@@ -46,7 +53,8 @@ function PriceProjection({
             {t('forecast.target')} <time dateTime={f.targetTime!}>{utc(f.targetTime!)}</time>
           </p>
           <p className="forecast-note">
-            {t('forecast.generated')} {utc(f.generatedAt)}
+            {t(portfolioDemo ? 'snapshots.recordedTime' : 'forecast.generated')}{' '}
+            {utc(f.generatedAt)}
           </p>
           <p className="forecast-note">
             {t('objectiveForecast.model')}: {f.algorithm}
@@ -111,7 +119,7 @@ export function ForecastPanel({ symbol, market }: { symbol: Symbol; market?: Mar
     !!f.sourceCandleTime &&
     clock - Date.parse(f.sourceCandleTime) <= 90000 &&
     Date.parse(f.generatedAt) <= clock;
-  const available = !!selected && selected.status !== 'unavailable' && fresh;
+  const available = !!selected && selected.status !== 'unavailable' && (fresh || portfolioDemo);
   const stale = !!f?.stale || (!!selected && selected.status !== 'unavailable' && !fresh);
   const asset = assets.find((a) => a.symbol === symbol)!;
   const number = (value: number) =>
@@ -144,10 +152,36 @@ export function ForecastPanel({ symbol, market }: { symbol: Symbol; market?: Mar
           </h2>
         </div>
         <span className="pill">
-          {t(available ? 'forecast.experimental' : 'forecast.unavailable')}
+          {t(
+            portfolioDemo
+              ? 'snapshots.historical'
+              : available
+                ? 'forecast.experimental'
+                : 'forecast.unavailable',
+          )}
         </span>
       </div>
       <div className="forecast-content">
+        {portfolioDemo && (
+          <div className="notice" role="status" data-testid="snapshot-disclosure">
+            <strong>
+              {t('snapshots.historical')} · {t('forecast.experimental')}
+            </strong>
+            <p>{t('snapshots.notice')}</p>
+            {f && (
+              <>
+                <p>{t(fresh ? 'snapshots.recorded' : 'snapshots.expired')}</p>
+                <p>
+                  {t('snapshots.recordedTime')}{' '}
+                  <time dateTime={f.generatedAt}>{utc(f.generatedAt)}</time>
+                </p>
+              </>
+            )}
+            <button className="button secondary" onClick={() => void query.refetch()}>
+              {t('snapshots.reload')}
+            </button>
+          </div>
+        )}
         <div className="forecast-market">
           <span>{t('forecast.currentPrice')}</span>
           <strong>{money(market?.price)} USDT</strong>
