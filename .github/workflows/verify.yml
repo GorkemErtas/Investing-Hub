@@ -30,6 +30,7 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
+      - run: npm audit --omit=dev
       - run: npm ci --prefix mobileapp
       - run: npm test
         env:
@@ -65,7 +66,20 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install -r ml/requirements-objectives.txt
+      - run: python -m pip install -r ml/requirements-build.txt
       - run: python -m unittest discover -s ml -p 'test_*.py'
+      - name: Audit the resolved research dependency tree in isolated tooling
+        run: |
+          python -m pip freeze --all > python-resolved.txt
+          python -m venv .python-audit
+          .python-audit/bin/python -m pip install pip-audit==2.10.1
+          .python-audit/bin/python -m pip_audit -r python-resolved.txt --no-deps --disable-pip -f json -o python-vulnerabilities.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: research-python-security-report
+          path: python-vulnerabilities.json
+          retention-days: 14
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -78,3 +92,29 @@ jobs:
       - run: docker compose build
       - run: docker build -t investing-hub-railway:test .
       - run: python deploy/railway/smoke.py
+      - name: Build EC2-compatible API image for security review only
+        run: docker build --target ec2-api -t investinghub-api-security:test .
+      - name: Scan Railway runtime including OS, Node and Python dependencies
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          image-ref: investing-hub-railway:test
+          scanners: vuln
+          format: json
+          output: railway-vulnerabilities.json
+          timeout: 10m
+          exit-code: '0'
+      - name: Reject fixable high and critical Railway findings
+        run: trivy image --cache-dir .cache/trivy --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 investing-hub-railway:test
+      - name: Scan EC2-compatible API image
+        run: |
+          trivy image --cache-dir .cache/trivy --scanners vuln --format json --output api-vulnerabilities.json investinghub-api-security:test
+          trivy image --cache-dir .cache/trivy --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 investinghub-api-security:test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-image-security-reports
+          path: |
+            railway-vulnerabilities.json
+            api-vulnerabilities.json
+          retention-days: 14
