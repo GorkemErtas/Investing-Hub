@@ -238,6 +238,7 @@ assert.equal(headers['cache-control'].value,'no-cache');
         with self.assertRaises(AssertionError):
             audit(broken)
 
+    @unittest.skipUnless(importlib.util.find_spec('yaml'), 'Serverless IAM checks require PyYAML')
     def test_iam_listing_rejects_broadening_and_preserves_object_permissions(self):
         import copy
         import yaml
@@ -266,6 +267,7 @@ assert.equal(headers['cache-control'].value,'no-cache');
             rows[1]['Condition'] = rows[0]['Condition']
             with self.assertRaises(AssertionError): audit(broken)
 
+    @unittest.skipUnless(importlib.util.find_spec('yaml'), 'Serverless IAM checks require PyYAML')
     def test_iam_stringlike_supports_lists_missing_keys_and_literal_brackets(self):
         from deploy.serverless.policy_matrix import conditions_match
         condition = {'StringLike': {'s3:prefix': ['limits/public/*', 'models/pin/local/?.json']}}
@@ -444,6 +446,7 @@ assert.equal(headers['cache-control'].value,'no-cache');
                 objects.get('state.json', 1)
             stub.assert_no_pending_responses()
 
+    @unittest.skipUnless(importlib.util.find_spec('boto3'), 'Run serverless CI dependencies for SDK tests')
     def test_prefix_scoped_missing_reads_probe_exact_key_and_fail_closed(self):
         import boto3
         from botocore.exceptions import ClientError
