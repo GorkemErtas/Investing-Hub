@@ -1,5 +1,7 @@
 # AWS isolated development preflight
 
+**Final review, 5 December 2026:** [readiness assessment, alternatives and exact prerequisites](SERVERLESS_FINAL_READINESS_REVIEW.md). Read-only rechecks confirm FREE/ACTIVE, Lambda 10/10 and the existing subscription/frontend-read denials. Service Quotas identifies `L-B99A9384` as adjustable, applied value 10. The template still reserves 3 API slots (plus 1 if inference is enabled): with no other reservations it needs quota >=103/104. A separately authorized request for 110 is proposed, not submitted or approved. Removing reservations remains an unverified alternative that loses individual caps/guarantees. The unchanged account plan still blocks the intended flat-rate frontend. No fallback or AWS mutation is authorized by this review.
+
 Checked 4 December 2026 on PR #12 / `feature/serverless-aws`; authenticated follow-up uses `ih-dev` after the initial unauthenticated inspection. See the concise [AWS infrastructure/cost report](SERVERLESS_AWS_ACCOUNT_REPORT.md) for the live inventory, billing and coverage limits.
 
 **Decision: not ready to execute an isolated dev deployment yet.** Authentication now succeeds in account `********4555`, region `eu-north-1`. The ACTIVE AWS Free account plan blocks CloudFront flat-rate eligibility; Lambda's quota of 10 conflicts with the template's reserved concurrency; `ih-dev` has ReadOnlyAccess and regional/organization-policy restrictions. No AWS mutation, deployment, subscription/account-plan activation, DNS modification, EC2 operation or resource deletion was performed.
@@ -204,7 +206,7 @@ The [account report](SERVERLESS_AWS_ACCOUNT_REPORT.md) now measures December gro
 | 100 | $0.0409 | $0.1424 |
 | 1,000 | $0.3472 | $0.4488 |
 
-These include S3, Lambda, HTTP API, seven-day Logs and direct API transfer. No unused Lambda/S3/Logs credits are assumed. The first column provisions no inference, ECR or schedules. API duration is a 250 ms budget, not measured AWS billing; optional inference uses a 20-second/all-cold budget. The current EC2/IPv4/EBS gross baseline is $20.824/30 days, before credits; parent-domain costs, taxes and other workloads remain separate. No actual EC2 savings occur during staging. See [the full assumptions and rates](SERVERLESS_COST_ANALYSIS.md).
+The table above records the 4 December model. The 5 December prefix-scoped policy requires bounded missing-key LIST probes; updated manual totals are **$0.0117 / $0.0559 / $0.4972**, and four-refresh totals **$0.1133 / $0.1575 / $0.5988**. These include S3, Lambda, HTTP API, seven-day Logs and direct API transfer. No unused Lambda/S3/Logs credits are assumed. The first column provisions no inference, ECR or schedules. API duration is a 250 ms budget, not measured AWS billing; optional inference uses a 20-second/all-cold budget. The current EC2/IPv4/EBS gross baseline is $20.824/30 days, before credits; parent-domain costs, taxes and other workloads remain separate. No actual EC2 savings occur during staging. See [the full assumptions and rates](SERVERLESS_COST_ANALYSIS.md).
 
 A failed/unavailable Free activation is not permission to retain a paid fallback silently. Standalone WAF/CDN costs may accrue while resources are preserved; operator billing review and separately authorized remediation are prerequisites. No paid subscription approval or resource cleanup is performed here.
 
@@ -218,6 +220,8 @@ Rollback under current safety constraints:
 6. No DNS rollback is needed for dev because no DNS change is allowed. Production stays on EC2 throughout.
 
 ## Validation and outstanding blockers
+
+The [5 December review](SERVERLESS_FINAL_READINESS_REVIEW.md#verification) supersedes the local counts below: 141 Python tests, 205 JavaScript tests (two local Mongo skips), 27 focused serverless regressions, 14 adapter tests and 144 IAM cases. Listing grants now constrain `s3:prefix`; missing GET 403s use an exact-key/MaxKeys=1 probe, and denied/failed probes still fail closed. All existing object permissions, CAS writes and historical integrity checks remain. Real deployed-role/first-use behavior is still required; this offline change does not clear account blockers.
 
 Local results on 4 December 2026:
 

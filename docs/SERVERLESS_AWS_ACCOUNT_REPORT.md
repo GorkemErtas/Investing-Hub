@@ -1,5 +1,7 @@
 # AWS infrastructure and cost inspection
 
+**5 December follow-up:** the [final readiness review](SERVERLESS_FINAL_READINESS_REVIEW.md) reverified FREE/ACTIVE account mode, concurrency 10/10, denied subscription/frontend reads and adjustable regional quota metadata. S3 listing is now prefix-scoped with safe missing-key handling and 144 offline IAM cases. Deployment remains blocked; neither concurrency alternative nor a CloudFront fallback was applied. The refreshed manual cost projection is $0.0117 / $0.0559 / $0.4972 including LIST probes; the 4 December figures below are historical. No account plan, quota, IAM or resource was changed.
+
 4 December 2026. Profile `ih-dev`; STS-verified account `********4555`; configured region `eu-north-1`. All AWS operations were reads or IAM simulations. No resource, DNS, account plan, subscription, quota or permission was changed. Credentials and raw account records are excluded from Git.
 
 **Decision: the proposed serverless design fits the portfolio workload, but the current template cannot be deployed in this account as configured.** The AWS account is on the ACTIVE **Free account plan**, which is excluded from CloudFront flat-rate plans. Lambda's regional concurrency quota also conflicts with the template's reservation. A billing-plan decision, quota/configuration review and a separate deployment identity are required; none was enacted.

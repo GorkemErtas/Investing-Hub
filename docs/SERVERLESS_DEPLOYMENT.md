@@ -1,5 +1,7 @@
 # AWS portfolio deployment, DNS migration and rollback
 
+**5 December final review:** deployment remains blocked. Read the [concurrency/CloudFront alternatives and required gates](SERVERLESS_FINAL_READINESS_REVIEW.md) before these future-use commands. No account-plan change or automatic paid fallback is allowed. Quota 10 is reverified; the retained API-only reservation requires >=103 (>=104 with refresh), assuming no other reservations. Suggested future request 110 is unsubmitted/unapproved. All commands that create a bucket/change set, stage code, publish data or invoke a function are AWS mutations and remain unexecuted.
+
 Review-only delivery, 4 December 2026. Current production `https://investinghub.gorkemertas.com` remains on EC2. This task does not deploy, modify DNS, stop/delete AWS resources or merge PR #12. Cloud commands below are exact instructions for a separately reviewed and authorized operation, not commands executed during this task.
 
 Complete the [account preflight](SERVERLESS_AWS_PREFLIGHT.md) first. It records the current access/eligibility blockers, account guard, exact isolated-dev parameters and custom-domain CAA finding. This runbook does not establish that the account is ready.
@@ -97,7 +99,7 @@ Invoke-RestMethod "$ApiOrigin/api/health"
 Invoke-RestMethod "$ApiOrigin/api/ready"
 ```
 
-Uploader/publisher permissions belong to a reviewed operator identity, not the API. Scope model PUT/GET to `models/$Pin/*`, publication GET/conditional PUT to this NEW bucket's `publications/minute/*` and `publications/daily/*`, plus ListBucket on that bucket. No delete, model promotion, EC2 or DNS permission is needed. The first upload verifies identical existing bytes on retry. Publication preflight invokes the actual shared schemas and checks SQLite before its first write. Keep the local source files/metadata stable while publishing. Never edit heads by hand.
+Uploader/publisher permissions belong to a reviewed operator identity, not the API. Scope model PUT/GET to `models/$Pin/*`, publication GET/conditional PUT to this NEW bucket's `publications/minute/*` and `publications/daily/*`, plus ListBucket on that bucket conditioned on those same requested prefixes. Do not grant root/empty-prefix listing or apply `s3:prefix` to object operations. No delete, model promotion, EC2 or DNS permission is needed. The first upload verifies identical existing bytes on retry. Publication preflight invokes the actual shared schemas and checks SQLite before its first write. Keep the local source files/metadata stable while publishing. Never edit heads by hand.
 
 Create the frontend in us-east-1, without a custom-domain alias or DNS record:
 
@@ -187,7 +189,7 @@ After multiple idle weeks the first call may return ResourceNotReady while the i
 - Check the default CloudFront preview HTTPS and every SPA route, language/theme, guest trades/watchlist persistence, charts/technical analysis, live market data and outage behavior. Guest data is origin-specific browser storage. Keeping the public hostname preserves its existing guest storage; preview-hostname data does not migrate automatically. Export it if needed.
 - Seeded `/api/ready` must be 200 even when valid historical forecasts are expired. `/api/demo/snapshots` must say historical_only; old live endpoints must still return unavailable on expiry. Verify original generation/as-of times and experimental/evaluation labels; no browser action invokes ML.
 - Confirm actual Lambda/API Gateway Binance access from Stockholm. Validate quotas, cold-response latency, CORS, spoofed-source-IP handling, distributed limiting/429, fail-closed S3 outage and bounded request sizes/timeouts. No fabricated fallback quote or forecast is acceptable.
-- Use IAM Access Analyzer and effective-role simulation for the new account resources. API publication/model writes, model/SQLite reads and inference invocation must be denied. Optional worker model writes and daily-prefix writes must be denied. Verify real conditional 412/conflict behavior, bucket versioning and interrupted/retried publication, preserving previous complete heads and all versions.
+- Use IAM Access Analyzer and effective-role simulation for the new account resources. API publication/model writes, model/SQLite reads and inference invocation must be denied. Optional worker model writes and daily-prefix writes must be denied. Verify root/omitted/empty/foreign-prefix listing denial and authorized exact-key probes for both roles, especially first-counter/head creation after a missing GET 403. Existing-but-unreadable keys and denied/failed probes must fail closed. Verify real conditional 412/conflict behavior, bucket versioning and interrupted/retried publication, preserving previous complete heads and all versions.
 - Verify Free-plan eligibility/ACTIVE status and actual allowance usage. Review dependency/image findings and measured billing. API origin costs are separate from the Free CDN. No continuous-freshness soak is required for historical examples; public availability and honest expiry presentation remain acceptance criteria.
 
 ## 5. Future production DNS migration and rollback
@@ -214,9 +216,11 @@ aws cloudfront create-invalidation --distribution-id $Distribution --paths '/ind
 4. **API/image:** rebuild the recorded good portfolio release commit in a separate checkout (never the superseded continuous-worker template), build its Lambda bundle and create a reviewed SAM UPDATE change set with its compatible pin, original origin allowlist and known image digest/configuration. Preserve the new S3 resources and data. Execute only that reviewed change set; never reset the production EC2 checkout.
 5. **Snapshots:** republish the saved validated same-pin local snapshot directory using `publish_snapshots.py`; it acquires fresh current-slot leases and commits new heads without altering historical forecast times or deleting old generations. File metadata must still satisfy the original SQLite attestation. If metadata was lost, stop or rerun local preparation from the saved selected bundle/frozen input into a NEW directory, then validate/publish. Never disable verification to force a rollback. A different model pin requires a separately reviewed release/stack; readers reject mismatches.
 
+Retain policies are not universal: IAM/log/API resources lack them. A future create/update must explicitly preserve successfully provisioned resources on failure and reject unintended remove/replacement actions; do not assume bucket retention alone prevents all cleanup. Retained failed resources can remain billable and require a separate cost/remediation decision.
+
 ## 6. EC2 retirement candidates after successful migration
 
-This is an inventory for later approval, not permission or deletion commands. Concrete AWS IDs have not been queried and must be recorded before any action.
+This is an inventory for later approval, not permission or deletion commands. The 4 December account inspection recorded concrete IDs privately; reverify exact resources, associations and backups before any separately authorized action.
 
 | Candidate | Required evidence before separately approved removal |
 | --- | --- |
@@ -227,4 +231,4 @@ This is an inventory for later approval, not permission or deletion commands. Co
 | Dedicated EC2-only security groups, instance profile/roles and obsolete monitoring | Confirm they are unshared, not needed by the new stacks or other applications and no longer referenced |
 | Old Compose/Caddy/backend/ML services and cron jobs | They retire with the instance only after successful migration; never stop them during this task |
 
-Keep the domain, shared DNS zone, production ACM/CloudFront/OAC/S3/API resources and required archives. Retained EBS/snapshots/addresses can continue billing, so reconcile actual costs before claiming the full observed $15/month saving. No existing file, model artifact, database, EC2 instance or AWS resource is deleted by this task.
+Keep the domain, shared DNS zone, production ACM/CloudFront/OAC/S3/API resources and required archives. Retained EBS/snapshots/addresses can continue billing, so reconcile actual costs before claiming savings against the observed **$20.824/30-day gross baseline**, before credits/tax/variable usage. No existing file, model artifact, database, EC2 instance or AWS resource is deleted by this task.

@@ -1,5 +1,7 @@
 # AWS portfolio demo architecture
 
+**Final review, 5 December:** [readiness report](SERVERLESS_FINAL_READINESS_REVIEW.md). Both runtime roles now restrict ListBucket by `s3:prefix`; exact-key probes preserve missing-object initialization while permission failures stay closed. All object operations and historical artifacts remain intact. The IAM matrix has 144 cases; local validation is now 141 Python tests, 205 JavaScript tests (two local Mongo skips), and 32 web browser tests. LIST probes raise conditional manual cost estimates to $0.0117 / $0.0559 / $0.4972. Concurrency/CloudFront alternatives remain unverified and unapplied; account blockers persist.
+
 Status: review implementation on `feature/serverless-aws`, 4 December 2026. This replaces the continuous-inference migration strategy. The purpose is a publicly accessible recruiter demo with minimal idle cost. Nothing has been deployed, merged or removed; production EC2 and DNS remain unchanged.
 
 Authenticated [account inspection](SERVERLESS_AWS_ACCOUNT_REPORT.md) now blocks execution: the account is FREE/ACTIVE and excluded from CloudFront flat-rate plans; Lambda quota 10 cannot support the template's reservation while leaving 100 unreserved; the inspection user has ReadOnlyAccess and selected regional/organization-policy denies. The architecture below is the proposed target, not a deployable configuration for the current account mode. No account-plan, quota, IAM or infrastructure change was made.
@@ -67,7 +69,7 @@ At 1024 MiB, prior Linux container measurements were 13,585.393 ms cold with liv
 
 Local JavaScript validation passed 204 tests (53 shared, 130 backend, 21 frontend); two Mongo tests require the isolated CI service. Type checks, lint, app/API builds and packaged Lambda health/CORS smoke passed. The first concurrent run hit an unchanged account-test timeout under CPU load; a serial full rerun passed without increasing timeouts.
 
-Validation and exact commands are in [deployment](SERVERLESS_DEPLOYMENT.md); calculations are in [cost analysis](SERVERLESS_COST_ANALYSIS.md). Current local Python suite: 133 tests, including 24 serverless regressions. Regional lint covers all three templates; the IAM matrix has 31 applicable cases after removing nonexistent daily/Scheduler roles. Existing lease/daily/schema/security tests were retained, with new snapshot/Free-plan/OAC/edge/cost/recovery tests. Browser coverage includes the existing 29 tests plus three production portfolio tests.
+Validation and exact commands are in [deployment](SERVERLESS_DEPLOYMENT.md); calculations are in [cost analysis](SERVERLESS_COST_ANALYSIS.md). The 5 December local Python suite has 141 tests, including 27 serverless regressions and five preflight tests. Regional lint covers all three templates; the IAM matrix has 144 applicable cases after expanding prefix/isolation/object-operation coverage. Existing lease/daily/schema/security tests were retained, with snapshot/Free-plan/OAC/edge/cost/recovery tests. Browser coverage includes the existing 29 tests plus three production portfolio tests.
 
 | Gate | Status |
 | --- | --- |
