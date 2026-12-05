@@ -16,6 +16,8 @@ htmlcov/
 *.sqlite3
 *.sqlite3-*
 coverage/
+.serverless/
+.aws-sam/
 .idea/caches/
 test-results/
 playwright-report/

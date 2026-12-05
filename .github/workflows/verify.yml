@@ -39,6 +39,7 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+      - run: npm run test:browser -w webapp -- --config playwright.portfolio.config.ts
       - run: npm ci --prefix .railway --ignore-scripts
       - run: npm --prefix .railway run typecheck
       - run: npm run check:mobile

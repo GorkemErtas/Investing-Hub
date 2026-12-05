@@ -1,4 +1,13 @@
 {
+  "snapshots": {
+    "historical": "Geçmiş tahmin kaydı",
+    "recordedTime": "Özgün üretim / geçmiş veri zamanı (UTC)",
+    "notice": "Portföy tanıtımı için kaydedilmiş deneysel model çıktısıdır. Canlı tahmin değildir. Canlı piyasa fiyatları ayrı gösterilir.",
+    "expired": "Süresi doldu — yalnızca geçmiş bir örnektir.",
+    "recorded": "Kaydedilmiş örnek — canlı işlem sinyali değildir.",
+    "reload": "Kaydedilmiş çıktıyı yeniden yükle",
+    "dailyDescription": "Özgün üretim ve hedef zamanlarıyla geçmiş günlük model çıktıları."
+  },
   "objectiveForecast": {
     "priceRmse": "Geçmiş getiri RMSE",
     "wideInterval": "Bu oynaklık aralığı çok geniştir ve sınırlı kesinlik sağlar.",

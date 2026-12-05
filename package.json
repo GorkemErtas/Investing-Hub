@@ -12,6 +12,7 @@
     "node": "^24.0.0 || ^26.0.0"
   },
   "scripts": {
+    "build:serverless": "npm run build -w shared && node scripts/build-serverless.mjs",
     "dev": "tsx scripts/dev.ts",
     "local:check": "tsx scripts/dev.ts --check",
     "verify:local": "tsx scripts/verify-local.ts",
@@ -28,12 +29,13 @@
     "test:mobile": "npm --prefix mobileapp test"
   },
   "devDependencies": {
-    "concurrently": "^9.2.0",
-    "typescript": "^5.9.3",
-    "tsx": "^4.20.0",
-    "vitest": "^4.0.0",
     "@types/node": "^24.10.0",
-    "prettier": "^3.9.10"
+    "concurrently": "^9.2.0",
+    "esbuild": "^0.28.2",
+    "prettier": "^3.9.10",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.0"
   },
   "overrides": {
     "minimatch": "^11.0.1"

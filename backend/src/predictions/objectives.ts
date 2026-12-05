@@ -54,11 +54,11 @@ export function unavailableObjectives(
 export function createObjectiveReader(
   config: Config,
   now = Date.now,
-): ObjectiveReader {
-  const load = createSnapshotLoader(
+  load = createSnapshotLoader(
     config.OBJECTIVE_FORECASTS_EXPORT_PATH,
     objectivePublicationSchema,
-  );
+  ),
+): ObjectiveReader {
   return {
     async read(symbol, horizon) {
       if (horizon === "1M")

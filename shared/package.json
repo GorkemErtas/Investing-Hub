@@ -4,6 +4,11 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./snapshots": {
+      "types": "./snapshots.ts",
+      "react-native": "./dist/snapshots.js",
+      "default": "./dist/snapshots.js"
+    },
     "./objectives": {
       "types": "./objectives.ts",
       "react-native": "./dist/objectives.js",

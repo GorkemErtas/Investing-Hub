@@ -1,0 +1,33 @@
+name: Serverless migration checks (no deployment)
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  serverless:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "24", cache: npm }
+      - run: npm ci
+      - run: npm run build:serverless
+      - run: node scripts/smoke-serverless.mjs
+      - name: Build isolated AWS portfolio frontend
+        run: VITE_API_ORIGIN=https://offline.execute-api.eu-north-1.amazonaws.com node scripts/build-portfolio.mjs .serverless/frontend-ci
+      - run: npm run test -w backend -- tests/serverless.test.ts
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: python -m pip install -r deploy/serverless/requirements.txt cfn-lint==1.61.0 pyyaml==6.0.4
+      - run: python -m unittest discover -s ml -p test_serverless.py -v
+      - run: python -m unittest discover -s ml -p test_aws_preflight.py -v
+      - run: cfn-lint deploy/serverless/template.yaml deploy/serverless/registry.yaml --regions eu-north-1
+      - run: cfn-lint deploy/serverless/frontend.yaml --regions us-east-1
+      - run: python deploy/serverless/check_security.py
+      - run: python -m deploy.serverless.policy_matrix
+      - run: docker build --platform linux/amd64 -f deploy/serverless/Dockerfile -t investinghub-serverless:test .
+      - name: Import both inference entry points without network or models
+        run: docker run --rm --network none --entrypoint python investinghub-serverless:test -c "from deploy.serverless.runtime import lambda_handler, daily; from anomaly_reviews import load_policy; load_policy(); print('inference imports and historical anomaly policy passed')"

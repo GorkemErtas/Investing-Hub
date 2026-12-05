@@ -1,0 +1,246 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Portfolio demo API and optional operator refresh; no schedules, ECS, EC2 or DNS
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [dev, prod]
+  AllowedOrigins:
+    Type: String
+    Description: Comma-separated exact HTTPS frontend origins; no wildcard
+  ModelManifestSha256:
+    Type: String
+    AllowedPattern: "[a-f0-9]{64}"
+  MinuteMemoryMb:
+    Type: Number
+    Default: 1024
+    AllowedValues: [1024, 1536, 2048]
+  InferenceImageUri:
+    Type: String
+    Default: ""
+    AllowedPattern: '^$|[0-9]{12}\.dkr\.ecr\.eu-north-1\.amazonaws\.com/investinghub-serverless-(dev|prod)@sha256:[a-f0-9]{64}'
+  EnableInference:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+Conditions:
+  InferenceEnabled: !Equals [!Ref EnableInference, "true"]
+Rules:
+  ImageRequiredForInference:
+    Assertions:
+      - Assert: !Or [!Equals [!Ref EnableInference, "false"], !Not [!Equals [!Ref InferenceImageUri, ""]]]
+        AssertDescription: Supply a verified immutable image digest when enabling operator inference
+Resources:
+  Publications:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      VersioningConfiguration: { Status: Enabled }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireNewRuntimeCountersOnly
+            Status: Enabled
+            Prefix: limits/
+            ExpirationInDays: 1
+            NoncurrentVersionExpiration: { NoncurrentDays: 1 }
+  BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Publications
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt Publications.Arn, !Sub "${Publications.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+          - Effect: Deny
+            Principal: "*"
+            Action: s3:PutObject
+            Resource:
+              - !Sub "${Publications.Arn}/models/*"
+              - !Sub "${Publications.Arn}/publications/*/generations/*"
+            Condition: { "Null": { "s3:if-none-match": "true" } }
+          - Effect: Deny
+            Principal: "*"
+            Action: s3:PutObject
+            Resource: !Sub "${Publications.Arn}/publications/*/current.json"
+            Condition:
+              { "Null": { "s3:if-none-match": "true", "s3:if-match": "true" } }
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-api"
+      RetentionInDays: 7
+  MinuteLogs:
+    Type: AWS::Logs::LogGroup
+    Condition: InferenceEnabled
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-refresh"
+      RetentionInDays: 7
+  GatewayLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { RetentionInDays: 7 }
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ReadPublicationsAndCountRequests
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Missing-key 403s use an exact-key ListObjectsV2 probe. Never
+              # grant root listing or discovery of models/private daily state.
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Publications.Arn
+                Condition:
+                  NumericEquals:
+                    s3:max-keys: 1
+                  StringLike:
+                    s3:prefix:
+                      - publications/minute/current.json
+                      - publications/daily/current.json
+                      - publications/minute/generations/*/forecasts-v2.json
+                      - publications/minute/generations/*/objective-forecasts.json
+                      - publications/daily/generations/*/predictions.json
+                      - limits/public/*
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub "${Publications.Arn}/publications/minute/current.json"
+                  - !Sub "${Publications.Arn}/publications/daily/current.json"
+                  - !Sub "${Publications.Arn}/publications/minute/generations/*/forecasts-v2.json"
+                  - !Sub "${Publications.Arn}/publications/minute/generations/*/objective-forecasts.json"
+                  - !Sub "${Publications.Arn}/publications/daily/generations/*/predictions.json"
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub "${Publications.Arn}/limits/public/*"
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${ApiLogs.Arn}"
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: "$default"
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 10
+        ThrottlingRateLimit: 5
+      AccessLogSettings:
+        DestinationArn: !GetAtt GatewayLogs.Arn
+        Format: '{"requestId":"$context.requestId","status":"$context.status","latency":"$context.responseLatency","route":"$context.routeKey"}'
+      # Express handles CORS, including rejected-origin responses and preflight.
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ApiLogs
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-api"
+      Runtime: nodejs24.x
+      Architectures: [x86_64]
+      CodeUri: ../../.serverless/api/
+      Handler: index.handler
+      MemorySize: 512
+      Timeout: 15
+      ReservedConcurrentExecutions: 3
+      Role: !GetAtt ApiRole.Arn
+      Environment:
+        Variables:
+          NODE_ENV: production
+          CORS_ORIGINS: !Ref AllowedOrigins
+          PUBLICATION_BUCKET: !Ref Publications
+          MODEL_MANIFEST_SHA256: !Ref ModelManifestSha256
+          PORTFOLIO_DEMO: "true"
+      Events:
+        ApiProxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /{proxy+}
+            Method: ANY
+            PayloadFormatVersion: "2.0"
+  MinuteRole:
+    Type: AWS::IAM::Role
+    Condition: InferenceEnabled
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: SelectedMinuteInferenceOnly
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Publications.Arn
+                Condition:
+                  NumericEquals:
+                    s3:max-keys: 1
+                  StringLike:
+                    s3:prefix:
+                      - !Sub "models/${ModelManifestSha256}/manifest.json"
+                      - !Sub "models/${ModelManifestSha256}/local/*"
+                      - publications/minute/*
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub "${Publications.Arn}/models/${ModelManifestSha256}/manifest.json"
+                  - !Sub "${Publications.Arn}/models/${ModelManifestSha256}/local/*"
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub "${Publications.Arn}/publications/minute/*"
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt MinuteLogs.Arn
+  MinuteFunction:
+    Type: AWS::Serverless::Function
+    Condition: InferenceEnabled
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    DependsOn: MinuteLogs
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-refresh"
+      PackageType: Image
+      ImageUri: !Ref InferenceImageUri
+      Architectures: [x86_64]
+      MemorySize: !Ref MinuteMemoryMb
+      EphemeralStorage: { Size: 1024 }
+      Timeout: 80
+      ReservedConcurrentExecutions: 1
+      Role: !GetAtt MinuteRole.Arn
+      EventInvokeConfig:
+        MaximumEventAgeInSeconds: 60
+        MaximumRetryAttempts: 0
+      Environment:
+        Variables:
+          PUBLICATION_BUCKET: !Ref Publications
+          MODEL_MANIFEST_SHA256: !Ref ModelManifestSha256
+Outputs:
+  ApiOrigin:
+    Value: !Sub "https://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
+  PublicationBucket:
+    Value: !Ref Publications
+  RefreshFunction:
+    Condition: InferenceEnabled
+    Value: !Ref MinuteFunction

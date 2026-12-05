@@ -7,6 +7,7 @@ import { assets, type Symbol } from '@investing-hub/shared/contracts';
 import { usePrediction } from '../lib/api';
 import { Coin, ErrorState, Skeleton } from '../components/ui';
 import { money, utc, date } from '../lib/format';
+import { portfolioDemo } from '../lib/apiOrigin';
 
 const reasons: Record<string, string> = {
   no_prediction_publication: 'pricePredictions.noLocalForecastHasBeenPublishedYet',
@@ -31,7 +32,7 @@ function PredictionCard({ symbol }: { symbol: Symbol }) {
     prediction?.status === 'experimental' &&
     prediction.predictedValue !== null &&
     !!prediction.targetTimestamp &&
-    Date.parse(prediction.targetTimestamp) > clock;
+    (portfolioDemo || Date.parse(prediction.targetTimestamp) > clock);
   return (
     <article
       className="panel prediction-card"
@@ -44,6 +45,21 @@ function PredictionCard({ symbol }: { symbol: Symbol }) {
           <span className="muted">{symbol}</span>
         </div>
       </header>
+      {portfolioDemo && (
+        <div className="notice" role="status">
+          <strong>{i18n.t('snapshots.historical')}</strong>
+          <p>{i18n.t('snapshots.notice')}</p>
+          {prediction && (
+            <p>
+              {i18n.t(
+                prediction.targetTimestamp && Date.parse(prediction.targetTimestamp) > clock
+                  ? 'snapshots.recorded'
+                  : 'snapshots.expired',
+              )}
+            </p>
+          )}
+        </div>
+      )}
       {query.isPending ? (
         <Skeleton rows={2} />
       ) : query.isError ? (
@@ -62,7 +78,8 @@ function PredictionCard({ symbol }: { symbol: Symbol }) {
           </p>
           <span className="pill">{i18n.t('common:prediction.experimental')}</span>
           <p className="prediction-time muted">
-            {i18n.t('pricePredictions.generated')} {utc(prediction.predictionTimestamp)}
+            {i18n.t(portfolioDemo ? 'snapshots.recordedTime' : 'pricePredictions.generated')}{' '}
+            {utc(prediction.predictionTimestamp)}
           </p>
         </>
       ) : (
@@ -95,7 +112,13 @@ export function PricePredictions() {
             {i18n.t('common:nav.predictions')}
             <span className="heading-dot">.</span>
           </h1>
-          <p>{i18n.t('pricePredictions.nextDayClosingPriceEstimatesFromThe')}</p>
+          <p>
+            {i18n.t(
+              portfolioDemo
+                ? 'snapshots.dailyDescription'
+                : 'pricePredictions.nextDayClosingPriceEstimatesFromThe',
+            )}
+          </p>
         </div>
       </div>
       <p className="prediction-note">{i18n.t('common:prediction.note')}</p>
