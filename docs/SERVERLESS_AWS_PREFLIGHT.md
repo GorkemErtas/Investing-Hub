@@ -1,5 +1,7 @@
 # AWS isolated development preflight
 
+**Later dependency/tooling follow-up, 5 December:** [security and Windows tooling evidence](SERVERLESS_DEPENDENCY_SECURITY.md). The named root advisories are resolved; root production/full npm audits are clean. SAM CLI 1.174.1 is available from the verified official MSI extraction and passes local lint validation in both regions. A registered Windows install still needs administrator privileges. The account checks below were not repeated or changed during this follow-up.
+
 **Final review, 5 December 2026 (15:23 Europe/Istanbul refresh):** [readiness assessment, alternatives and exact prerequisites](SERVERLESS_FINAL_READINESS_REVIEW.md). Read-only rechecks confirm FREE/ACTIVE, Lambda 10/10 and the existing subscription/frontend-read denials. The allowlisted collector now reads `GetServiceQuota`: regional `L-B99A9384` is adjustable, applied value 10; no request/approval is inferred. The template still reserves 3 API slots (plus 1 if inference is enabled): with no other reservations it needs quota >=103/104. A separately authorized request for 110 is proposed, not submitted or approved. Removing reservations remains an unverified alternative that loses individual caps/guarantees; setting them to zero would disable execution. The unchanged account plan still blocks the intended flat-rate frontend. AWS CLI now resolves in this shell; SAM is still missing. No fallback or AWS mutation is authorized by this review.
 
 Checked 4 December 2026 on PR #12 / `feature/serverless-aws`; authenticated follow-up uses `ih-dev` after the initial unauthenticated inspection. See the concise [AWS infrastructure/cost report](SERVERLESS_AWS_ACCOUNT_REPORT.md) for the live inventory, billing and coverage limits.
@@ -10,7 +12,7 @@ Checked 4 December 2026 on PR #12 / `feature/serverless-aws`; authenticated foll
 
 | Check | Observed result |
 | --- | --- |
-| Native AWS CLI / SAM | CLI 2.43.2 now resolves in the 5 December review shell; SAM not found. Earlier PATH finding is superseded |
+| Native AWS CLI / SAM | CLI 2.43.2 resolves; SAM 1.174.1 works from verified standalone MSI extraction. Registered SAM install needs administrator privileges; local lint passed |
 | Standard user AWS config/credentials files | Present now; contents/credential values not printed |
 | Profile used | Explicit `ih-dev`, not an inferred default identity |
 | SDK credential resolution | Available through shared-credentials-file provider; values never printed/exported |
@@ -243,7 +245,7 @@ The new tests cover fail-closed mutation rejection, credential/exception redacti
 | --- | --- |
 | Local code/templates/selected pin/read-only guard | Passed |
 | Active AWS account/profile and configured region | **Passed:** ih-dev / STS account ********4555 / eu-north-1 |
-| Native CLI/SAM deployment tooling | CLI 2.43.2 resolves in current shell; SAM still missing |
+| Native CLI/SAM deployment tooling | CLI 2.43.2 resolves; verified standalone SAM 1.174.1 passes local lint. Select its path for the release shell or complete an administrator MSI install |
 | Free subscription quota/history/account-plan eligibility | **Blocked:** ACTIVE AWS Free account plan is excluded; ListSubscriptions denied |
 | Create WAF/CloudFront/subscription and CFN execution permissions | **Blocked:** ReadOnlyAccess caller; selected us-east-1/plan actions also explicitly denied in organization-policy evaluation |
 | Real bucket/effective application IAM | Unverified; future dev resources and scoped application-role integration tests required |
