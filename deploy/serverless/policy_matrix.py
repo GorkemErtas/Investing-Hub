@@ -1,5 +1,6 @@
 """Evaluate this template's IAM subset offline; not effective account IAM proof."""
 import json
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import re
 from deploy.serverless.check_security import CloudFormationLoader
@@ -40,7 +41,7 @@ def resolve(value):
 
 def conditions_match(conditions, context):
     for operator, conditions_by_key in conditions.items():
-        if operator not in ('Null', 'StringEquals', 'ArnEquals', 'StringLike', 'ArnLike', 'Bool'):
+        if operator not in ('Null', 'StringEquals', 'ArnEquals', 'StringLike', 'ArnLike', 'Bool', 'NumericEquals'):
             raise ValueError('unsupported_iam_condition: '+operator)
         for key, expected in conditions_by_key.items():
             values = expected if isinstance(expected, list) else [expected]
@@ -54,6 +55,13 @@ def conditions_match(conditions, context):
                 match = any(wildcard_match(str(context[key]), str(pattern)) for pattern in values)
             elif operator == 'Bool':
                 match = str(context[key]).lower() == str(expected).lower()
+            elif operator == 'NumericEquals':
+                try:
+                    actual = Decimal(str(context[key]))
+                    numbers = [Decimal(str(value)) for value in values]
+                    match = actual.is_finite() and any(number.is_finite() and actual == number for number in numbers)
+                except InvalidOperation:
+                    match = False
             else:
                 raise ValueError('unsupported_iam_condition: '+operator)
             if not match:
@@ -85,6 +93,8 @@ def audit(template):
     cases = []
     def case(role, action, suffix, expected, context=None, absolute=False):
         resource = suffix if absolute else bucket+'/'+suffix
+        if action == 's3:ListBucket':
+            context = {'s3:max-keys': 1, **(context or {})}
         actual = decision(template, role, action, resource, context)
         if (actual == 'allowed') != expected:
             raise AssertionError((role, action, resource, expected, actual))
@@ -119,6 +129,11 @@ def audit(template):
             case(role, 's3:ListBucket', bucket, expected,
                  {'s3:prefix': prefix}, absolute=True)
         case(role, 's3:ListBucket', bucket, False, absolute=True)
+        for max_keys in (0, 2, 1000, '2', None):
+            case(role, 's3:ListBucket', bucket, False,
+                 {'s3:prefix': allowed[0], 's3:max-keys': max_keys}, absolute=True)
+        assert decision(template, role, 's3:ListBucket', bucket,
+                        {'s3:prefix': allowed[0]}) == 'implicitDeny'
         for prefix in allowed:
             case(role, 's3:ListBucket', bucket, False,
                  {'s3:prefix': prefix, 'aws:SecureTransport': False}, absolute=True)
@@ -135,6 +150,7 @@ def audit(template):
         case('ApiRole', 's3:PutObject', key, False, create)
     case('ApiRole', 's3:PutObject', 'limits/public/key.json', True, create)
     case('ApiRole', 's3:PutObject', 'limits/public/key.json', True, update)
+    case('ApiRole', 's3:PutObject', 'limits/public/key.json', True)
     case('ApiRole', 's3:GetObject', 'limits/public/key.json', True)
     case('ApiRole', 's3:GetObject', manifest, False)
     case('MinuteRole', 's3:GetObject', manifest, True)
@@ -150,6 +166,21 @@ def audit(template):
     case('ApiRole', 's3:GetObject', model, False, {'s3:prefix': 'limits/public/'})
     case('MinuteRole', 's3:GetObject', model, True, {'s3:prefix': ''})
     case('MinuteRole', 's3:GetObject', 'publications/minute/current.json', True)
+    # Exercise every existing object resource pattern independently of listing
+    # conditions, including the broad minute publication operations.
+    unrelated_listing = {'s3:prefix': '', 's3:max-keys': 1000}
+    for key in (manifest, model, model.replace('local/selected', 'local/nested/selected'),
+                'publications/minute/generations/id/data.json',
+                'publications/minute/checkpoint.json'):
+        case('MinuteRole', 's3:GetObject', key, True, unrelated_listing)
+    for key in ('publications/minute/checkpoint.json', 'publications/minute/nested/checkpoint.json'):
+        for context in ({}, create, update):
+            case('MinuteRole', 's3:PutObject', key, True, context)
+    for role, keys in [('ApiRole', [*public, 'limits/public/key.json']),
+                       ('MinuteRole', [manifest, model, 'publications/minute/current.json',
+                                       'publications/minute/generations/id/data.json'])]:
+        for key in keys:
+            case(role, 's3:GetObject', key, True, unrelated_listing)
     case('MinuteRole', 's3:GetObject', state, False)
     for role, kind, other in [('MinuteRole', 'minute', 'daily')]:
         case(role, 's3:GetObject', model, True)

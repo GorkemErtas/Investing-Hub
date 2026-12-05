@@ -113,6 +113,8 @@ Resources:
                 Action: s3:ListBucket
                 Resource: !GetAtt Publications.Arn
                 Condition:
+                  NumericEquals:
+                    s3:max-keys: 1
                   StringLike:
                     s3:prefix:
                       - publications/minute/current.json
@@ -193,6 +195,8 @@ Resources:
                 Action: s3:ListBucket
                 Resource: !GetAtt Publications.Arn
                 Condition:
+                  NumericEquals:
+                    s3:max-keys: 1
                   StringLike:
                     s3:prefix:
                       - !Sub "models/${ModelManifestSha256}/manifest.json"

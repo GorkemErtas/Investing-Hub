@@ -64,7 +64,8 @@ def check(template):
         assert len(listing) == 1, role
         assert listing[0] == {'Effect': 'Allow', 'Action': 's3:ListBucket',
                               'Resource': {'Fn::GetAtt': 'Publications.Arn'},
-                              'Condition': {'StringLike': {'s3:prefix': allowed}}}, role
+                              'Condition': {'StringLike': {'s3:prefix': allowed},
+                                            'NumericEquals': {'s3:max-keys': 1}}}, role
     assert template['Parameters']['EnableInference']['Default'] == 'false'
     assert resources['MinuteFunction']['Condition'] == 'InferenceEnabled'
     assert all('ProvisionedConcurrencyConfig' not in r.get('Properties', {}) for r in resources.values())

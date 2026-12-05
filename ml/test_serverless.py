@@ -281,6 +281,46 @@ assert.equal(headers['cache-control'].value,'no-cache');
         with self.assertRaisesRegex(ValueError, 'unsupported_iam_condition'):
             conditions_match({'StringLikeIfExists': {'s3:prefix': '*'}}, {})
 
+    @unittest.skipUnless(importlib.util.find_spec('yaml'), 'Serverless IAM checks require PyYAML')
+    def test_listing_page_limit_is_enforced_without_changing_object_operations(self):
+        import copy
+        import yaml
+        from deploy.serverless.check_security import CloudFormationLoader, check
+        from deploy.serverless.policy_matrix import audit, conditions_match
+        template = yaml.load((Path(__file__).resolve().parents[1]/'deploy/serverless/template.yaml').read_text(), Loader=CloudFormationLoader)
+        condition = {'NumericEquals': {'s3:max-keys': 1}}
+        for value in (1, '1', '1.0'):
+            self.assertTrue(conditions_match(condition, {'s3:max-keys': value}))
+        for context in ({}, *({'s3:max-keys': value} for value in
+                             (None, True, 0, 2, 1000, 'invalid', 'NaN', 'Infinity'))):
+            self.assertFalse(conditions_match(condition, context))
+        for role in ('ApiRole', 'MinuteRole'):
+            for replacement in (None, {'s3:max-keys': 1000}):
+                with self.subTest(role=role, replacement=replacement):
+                    broken = copy.deepcopy(template)
+                    condition = broken['Resources'][role]['Properties']['Policies'][0]['PolicyDocument']['Statement'][0]['Condition']
+                    if replacement is None:
+                        del condition['NumericEquals']
+                    else:
+                        condition['NumericEquals'] = replacement
+                    with self.assertRaises(AssertionError): audit(broken)
+                    with self.assertRaises(AssertionError): check(broken)
+            # Every separately granted object action is needed. Deleting any
+            # one must fail the semantic matrix, even when listing still works.
+            rows = template['Resources'][role]['Properties']['Policies'][0]['PolicyDocument']['Statement']
+            for index, row in enumerate(rows):
+                actions = row['Action'] if isinstance(row['Action'], list) else [row['Action']]
+                for action in (a for a in actions if a in ('s3:GetObject', 's3:PutObject')):
+                    with self.subTest(role=role, index=index, action=action):
+                        broken = copy.deepcopy(template)
+                        changed = broken['Resources'][role]['Properties']['Policies'][0]['PolicyDocument']['Statement']
+                        remaining = [a for a in actions if a != action]
+                        if remaining:
+                            changed[index]['Action'] = remaining
+                        else:
+                            del changed[index]
+                        with self.assertRaises(AssertionError): audit(broken)
+
     def test_failed_newer_slot_cannot_be_replaced_by_an_older_event(self):
         for release in (True, False):
             objects = MemoryObjects()
