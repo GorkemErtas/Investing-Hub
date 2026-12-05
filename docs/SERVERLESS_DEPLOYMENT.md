@@ -99,7 +99,7 @@ Invoke-RestMethod "$ApiOrigin/api/health"
 Invoke-RestMethod "$ApiOrigin/api/ready"
 ```
 
-Uploader/publisher permissions belong to a reviewed operator identity, not the API. Scope model PUT/GET to `models/$Pin/*`, publication GET/conditional PUT to this NEW bucket's `publications/minute/*` and `publications/daily/*`, plus ListBucket on that bucket conditioned on those same requested prefixes. Do not grant root/empty-prefix listing or apply `s3:prefix` to object operations. No delete, model promotion, EC2 or DNS permission is needed. The first upload verifies identical existing bytes on retry. Publication preflight invokes the actual shared schemas and checks SQLite before its first write. Keep the local source files/metadata stable while publishing. Never edit heads by hand.
+Uploader/publisher permissions belong to a reviewed operator identity, not the API. Scope model PUT/GET to `models/$Pin/*`, publication GET/conditional PUT to this NEW bucket's `publications/minute/*` and `publications/daily/*`, plus ListBucket on that bucket conditioned on those same requested prefixes and `NumericEquals: {s3:max-keys: 1}` for the existing one-key probes. Do not grant root/empty-prefix listing or apply listing conditions to object operations. No delete, model promotion, EC2 or DNS permission is needed. The first upload verifies identical existing bytes on retry. Publication preflight invokes the actual shared schemas and checks SQLite before its first write. Keep the local source files/metadata stable while publishing. Never edit heads by hand.
 
 Create the frontend in us-east-1, without a custom-domain alias or DNS record:
 

@@ -1,6 +1,6 @@
 # AWS isolated development preflight
 
-**Final review, 5 December 2026:** [readiness assessment, alternatives and exact prerequisites](SERVERLESS_FINAL_READINESS_REVIEW.md). Read-only rechecks confirm FREE/ACTIVE, Lambda 10/10 and the existing subscription/frontend-read denials. Service Quotas identifies `L-B99A9384` as adjustable, applied value 10. The template still reserves 3 API slots (plus 1 if inference is enabled): with no other reservations it needs quota >=103/104. A separately authorized request for 110 is proposed, not submitted or approved. Removing reservations remains an unverified alternative that loses individual caps/guarantees. The unchanged account plan still blocks the intended flat-rate frontend. No fallback or AWS mutation is authorized by this review.
+**Final review, 5 December 2026 (15:23 Europe/Istanbul refresh):** [readiness assessment, alternatives and exact prerequisites](SERVERLESS_FINAL_READINESS_REVIEW.md). Read-only rechecks confirm FREE/ACTIVE, Lambda 10/10 and the existing subscription/frontend-read denials. The allowlisted collector now reads `GetServiceQuota`: regional `L-B99A9384` is adjustable, applied value 10; no request/approval is inferred. The template still reserves 3 API slots (plus 1 if inference is enabled): with no other reservations it needs quota >=103/104. A separately authorized request for 110 is proposed, not submitted or approved. Removing reservations remains an unverified alternative that loses individual caps/guarantees; setting them to zero would disable execution. The unchanged account plan still blocks the intended flat-rate frontend. AWS CLI now resolves in this shell; SAM is still missing. No fallback or AWS mutation is authorized by this review.
 
 Checked 4 December 2026 on PR #12 / `feature/serverless-aws`; authenticated follow-up uses `ih-dev` after the initial unauthenticated inspection. See the concise [AWS infrastructure/cost report](SERVERLESS_AWS_ACCOUNT_REPORT.md) for the live inventory, billing and coverage limits.
 
@@ -10,7 +10,7 @@ Checked 4 December 2026 on PR #12 / `feature/serverless-aws`; authenticated foll
 
 | Check | Observed result |
 | --- | --- |
-| Native AWS CLI / SAM | CLI 2.43.2 at standard Windows path, not on this shell's PATH; SAM not found |
+| Native AWS CLI / SAM | CLI 2.43.2 now resolves in the 5 December review shell; SAM not found. Earlier PATH finding is superseded |
 | Standard user AWS config/credentials files | Present now; contents/credential values not printed |
 | Profile used | Explicit `ih-dev`, not an inferred default identity |
 | SDK credential resolution | Available through shared-credentials-file provider; values never printed/exported |
@@ -26,7 +26,7 @@ Historical setup evidence: `.serverless/aws-preflight-2026-12-04/initial.json` r
 
 The earlier explicit `ih-dev` retry returned ProfileNotFound, preserved in `.serverless/aws-preflight-2026-12-04/ih-dev.json`. Local setup was subsequently completed by the owner. `.serverless/aws-preflight-2026-12-04/authenticated.json` now verifies identity/region, FREE/ACTIVE account state, 2 WCU, Lambda limits and successful Stockholm SAM summary. Subscription listing and us-east-1 CloudFormation reads are denied. The private inventory/billing evidence is under `.serverless/aws-account-inspection-2026-12-04/`. No sign-in, credential-file edit or AWS permission change was performed by the inspection.
 
-Use the existing profile; no new sign-in or credential configuration is required for this inspection. Do not send keys/tokens through chat. Install SAM and make CLI available in a refreshed shell before any later authorized deployment. Example read-only rerun, not a deployment:
+Use the existing profile; no new sign-in or credential configuration is required for this inspection. Do not send keys/tokens through chat. Install SAM and verify CLI availability in the actual release shell before any later authorized deployment. Example read-only rerun, not a deployment:
 
 ```powershell
 $AwsCli = 'C:/Program Files/Amazon/AWSCLIV2/aws.exe'
@@ -36,7 +36,7 @@ $AwsProfile = 'ih-dev'
 .venv/Scripts/python.exe -m deploy.serverless.aws_preflight --profile $AwsProfile --output .serverless/aws-preflight-next/account-check.json
 ```
 
-Use a NEW report path for each run. In a separate cloud venv, replace `.venv/Scripts/python.exe` with its interpreter. Current dependencies are `deploy/serverless/requirements.txt` plus PyYAML. The command collects read-only identity, account-plan state, subscriptions, WAF rule capacity, certificate summaries, Lambda concurrency limits, CloudFormation template/type support and coarse caller IAM simulation. Successful list/validation calls alone do not prove create permission or service eligibility. CLI `--debug`, raw environment dumps and credential exports are prohibited for this workflow.
+Use a NEW report path for each run. In a separate cloud venv, replace `.venv/Scripts/python.exe` with its interpreter. Current dependencies are `deploy/serverless/requirements.txt` plus PyYAML. The command collects read-only identity, account-plan state, subscriptions, WAF rule capacity, certificate summaries, Lambda concurrency limits and applied quota metadata, CloudFormation template/type support and coarse caller IAM simulation. Successful list/validation calls alone do not prove create permission or service eligibility. CLI `--debug`, raw environment dumps and credential exports are prohibited for this workflow.
 
 ## CloudFront Free plan availability and activation
 
@@ -221,7 +221,7 @@ Rollback under current safety constraints:
 
 ## Validation and outstanding blockers
 
-The [5 December review](SERVERLESS_FINAL_READINESS_REVIEW.md#verification) supersedes the local counts below: 141 Python tests, 205 JavaScript tests (two local Mongo skips), 27 focused serverless regressions, 14 adapter tests and 144 IAM cases. Listing grants now constrain `s3:prefix`; missing GET 403s use an exact-key/MaxKeys=1 probe, and denied/failed probes still fail closed. All existing object permissions, CAS writes and historical integrity checks remain. Real deployed-role/first-use behavior is still required; this offline change does not clear account blockers.
+The [5 December review](SERVERLESS_FINAL_READINESS_REVIEW.md#verification) supersedes the local counts below: **143 Python tests** (28 serverless and six preflight), **205 JavaScript tests** (two local Mongo skips), **32 browser tests**, 14 adapter tests and **176 IAM cases**. Listing grants constrain `s3:prefix` and `s3:max-keys=1`; missing GET 403s use an exact-key/MaxKeys=1 probe, and denied/failed probes still fail closed. All existing object permissions, CAS writes and historical integrity checks remain. Real deployed-role/first-use behavior is still required; this offline change does not clear account blockers.
 
 Local results on 4 December 2026:
 
@@ -243,7 +243,7 @@ The new tests cover fail-closed mutation rejection, credential/exception redacti
 | --- | --- |
 | Local code/templates/selected pin/read-only guard | Passed |
 | Active AWS account/profile and configured region | **Passed:** ih-dev / STS account ********4555 / eu-north-1 |
-| Native CLI/SAM deployment tooling | CLI 2.43.2 installed, not on shell PATH; SAM missing |
+| Native CLI/SAM deployment tooling | CLI 2.43.2 resolves in current shell; SAM still missing |
 | Free subscription quota/history/account-plan eligibility | **Blocked:** ACTIVE AWS Free account plan is excluded; ListSubscriptions denied |
 | Create WAF/CloudFront/subscription and CFN execution permissions | **Blocked:** ReadOnlyAccess caller; selected us-east-1/plan actions also explicitly denied in organization-policy evaluation |
 | Real bucket/effective application IAM | Unverified; future dev resources and scoped application-role integration tests required |
