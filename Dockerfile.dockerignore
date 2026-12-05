@@ -12,6 +12,8 @@
 .railway
 .npm-cache
 .venv
+.serverless
+.aws-sam
 **/.news-data
 **/.future-data
 **/.env

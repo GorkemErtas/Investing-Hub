@@ -17,7 +17,10 @@ COPY package.json package-lock.json ./
 COPY shared/package.json ./shared/package.json
 COPY backend/package.json ./backend/package.json
 COPY webapp/package.json ./webapp/package.json
-RUN npm ci --omit=dev --ignore-scripts --workspace backend --workspace shared && npm cache clean --force
+RUN npm ci --omit=dev --ignore-scripts --workspace backend --workspace shared && npm cache clean --force \
+    && apk upgrade --no-cache \
+    && rm -rf /usr/local/lib/node_modules/npm /opt/yarn* \
+       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY --from=build /app/shared/dist ./shared/dist
 COPY --from=build /app/backend/dist ./backend/dist
 USER node

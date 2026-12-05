@@ -1,8 +1,13 @@
 FROM public.ecr.aws/lambda/python:3.13
+RUN dnf upgrade -y --refresh --releasever=latest && dnf clean all
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 WORKDIR ${LAMBDA_TASK_ROOT}
 COPY deploy/serverless/requirements.txt deploy/serverless/requirements.txt
-RUN pip install --no-cache-dir -r deploy/serverless/requirements.txt
+COPY ml/requirements-build.txt ml/requirements-build.txt
+RUN python -m pip install --no-cache-dir --upgrade -r ml/requirements-build.txt \
+    && python -m pip install --no-cache-dir -r deploy/serverless/requirements.txt \
+    && python -m pip check \
+    && python -m pip uninstall -y pip setuptools
 COPY shared/contracts.ts shared/contracts.ts
 COPY ml/anomaly_reviews.py ml/anomaly_reviews.py
 COPY ml/reviews/historical_price_movements.json ml/reviews/historical_price_movements.json
