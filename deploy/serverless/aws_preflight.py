@@ -16,6 +16,7 @@ ALLOWED = {
     'wafv2': {'check_capacity'}, 'acm': {'list_certificates'},
     'cloudformation': {'get_template_summary', 'validate_template', 'describe_type'},
     'lambda': {'get_account_settings'}, 'iam': {'get_role', 'simulate_principal_policy'},
+    'service-quotas': {'get_service_quota'},
 }
 
 
@@ -105,6 +106,11 @@ def collect(session):
     attempt('acmSummaries', certificates)
     attempt('lambdaLimits', lambda: {k: v for k, v in read(session, 'lambda', 'get_account_settings',
         'eu-north-1')['AccountLimit'].items() if k in ('ConcurrentExecutions', 'UnreservedConcurrentExecutions')})
+    def concurrency_quota():
+        quota = read(session, 'service-quotas', 'get_service_quota', 'eu-north-1',
+                     ServiceCode='lambda', QuotaCode='L-B99A9384')['Quota']
+        return {key: quota.get(key) for key in ('ServiceCode', 'QuotaCode', 'Value', 'Adjustable', 'GlobalQuota')}
+    attempt('lambdaAppliedConcurrencyQuota', concurrency_quota)
     attempt('subscriptionResourceType', lambda: {'visibility': read(session, 'cloudformation', 'describe_type',
         'us-east-1', Type='RESOURCE', TypeName='AWS::PricingPlanManager::Subscription').get('Visibility')})
     for name, region, method in [('template.yaml', 'eu-north-1', 'get_template_summary'),
