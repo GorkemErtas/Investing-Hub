@@ -67,6 +67,9 @@ class ServerlessTests(unittest.TestCase):
         self.assertGreater(refreshed['total'], paid['total'])
         self.assertLess(refreshed['total'], 2)
         self.assertGreater(paid['total'], portfolio_estimate(1000, backend_allowances=True, storage_credit=True)['total'])
+        from deploy.serverless.costs import RATES
+        self.assertAlmostEqual(paid['lines']['S3 missing-key probes (LIST budget)'], (30000+2)*RATES['s3Put'])
+        self.assertAlmostEqual(refreshed['lines']['S3 missing-key probes (LIST budget)'], (30000+2+4)*RATES['s3Put'])
         with self.assertRaises(ValueError): portfolio_estimate(10, cloud_refreshes=4)
 
     def test_operator_snapshot_publication_preflight_and_interrupted_retry_are_safe(self):
@@ -221,7 +224,7 @@ assert.equal(headers['cache-control'].value,'no-cache');
         from deploy.serverless.check_security import CloudFormationLoader
         from deploy.serverless.policy_matrix import audit, decision, VALUES
         template = yaml.load((Path(__file__).resolve().parents[1]/'deploy/serverless/template.yaml').read_text(), Loader=CloudFormationLoader)
-        self.assertEqual(audit(template)['passed'], 31)
+        self.assertGreaterEqual(audit(template)['passed'], 130)
         # A broadened API object permission or removal of the immutable-object
         # condition must break the semantic matrix, not merely a text snapshot.
         import copy
@@ -234,6 +237,48 @@ assert.equal(headers['cache-control'].value,'no-cache');
         broken['Resources']['BucketPolicy']['Properties']['PolicyDocument']['Statement'] = []
         with self.assertRaises(AssertionError):
             audit(broken)
+
+    def test_iam_listing_rejects_broadening_and_preserves_object_permissions(self):
+        import copy
+        import yaml
+        from deploy.serverless.check_security import CloudFormationLoader, check
+        from deploy.serverless.policy_matrix import audit
+        template = yaml.load((Path(__file__).resolve().parents[1]/'deploy/serverless/template.yaml').read_text(), Loader=CloudFormationLoader)
+        for role in ('ApiRole', 'MinuteRole'):
+            for condition in ({}, {'StringLike': {'s3:prefix': '*'}},
+                              {'StringLike': {'s3:prefix': ['publications/*', 'models/*', 'limits/*']}},
+                              {'StringEquals': {'s3:prefix': ''}}):
+                with self.subTest(role=role, condition=condition):
+                    broken = copy.deepcopy(template)
+                    row = broken['Resources'][role]['Properties']['Policies'][0]['PolicyDocument']['Statement'][0]
+                    row['Condition'] = condition
+                    with self.assertRaises(AssertionError): audit(broken)
+                    with self.assertRaises(AssertionError): check(broken)
+            broken = copy.deepcopy(template)
+            rows = broken['Resources'][role]['Properties']['Policies'][0]['PolicyDocument']['Statement']
+            rows.append({'Effect': 'Allow', 'Action': ['s3:ListBucket'],
+                         'Resource': {'Fn::GetAtt': 'Publications.Arn'}})
+            with self.assertRaises(AssertionError): audit(broken)
+            with self.assertRaises(AssertionError): check(broken)
+            # Putting the prefix condition on object operations breaks reads.
+            broken = copy.deepcopy(template)
+            rows = broken['Resources'][role]['Properties']['Policies'][0]['PolicyDocument']['Statement']
+            rows[1]['Condition'] = rows[0]['Condition']
+            with self.assertRaises(AssertionError): audit(broken)
+
+    def test_iam_stringlike_supports_lists_missing_keys_and_literal_brackets(self):
+        from deploy.serverless.policy_matrix import conditions_match
+        condition = {'StringLike': {'s3:prefix': ['limits/public/*', 'models/pin/local/?.json']}}
+        for prefix in ('limits/public/', 'limits/public/a/b.json', 'models/pin/local/a.json'):
+            self.assertTrue(conditions_match(condition, {'s3:prefix': prefix}))
+        for context in ({}, {'s3:prefix': ''}, {'s3:prefix': 'limits/publicity/a'},
+                        {'s3:prefix': 'Limits/public/a'}, {'s3:prefix': 'models/pin/local/ab.json'}):
+            self.assertFalse(conditions_match(condition, context))
+        self.assertTrue(conditions_match({'StringLike': {'s3:prefix': 'key[1]'}}, {'s3:prefix': 'key[1]'}))
+        self.assertFalse(conditions_match({'StringLike': {'s3:prefix': 'key[1]'}}, {'s3:prefix': 'key1'}))
+        with self.assertRaisesRegex(ValueError, 'unsupported_iam_condition'):
+            conditions_match({'StringLikeIfExists': {'s3:prefix': '*'}}, {})
+
     def test_failed_newer_slot_cannot_be_replaced_by_an_older_event(self):
         for release in (True, False):
             objects = MemoryObjects()
@@ -397,6 +442,39 @@ assert.equal(headers['cache-control'].value,'no-cache');
                               {'Bucket': 'isolated-test-bucket', 'Key': 'state.json'})
             with self.assertRaisesRegex(ValueError, 'too_large'):
                 objects.get('state.json', 1)
+            stub.assert_no_pending_responses()
+
+    def test_prefix_scoped_missing_reads_probe_exact_key_and_fail_closed(self):
+        import boto3
+        from botocore.exceptions import ClientError
+        from botocore.stub import Stubber
+        client = boto3.client('s3', region_name='eu-north-1', aws_access_key_id='test', aws_secret_access_key='test')
+        objects = Objects(client, 'isolated-test-bucket')
+        key = 'publications/minute/current.json'
+        get = {'Bucket': objects.bucket, 'Key': key}
+        probe = {'Bucket': objects.bucket, 'Prefix': key, 'MaxKeys': 1}
+        with Stubber(client) as stub:
+            stub.add_client_error('get_object', 'NoSuchKey', http_status_code=404, expected_params=get)
+            self.assertIsNone(objects.get(key))
+            # Empty and lexical next-key results both prove the exact key absent.
+            for response in ({'KeyCount': 0}, {'KeyCount': 1, 'Contents': [{'Key': key+'.backup'}]}):
+                stub.add_client_error('get_object', 'AccessDenied', http_status_code=403, expected_params=get)
+                stub.add_response('list_objects_v2', response, probe)
+                self.assertIsNone(objects.get(key))
+            # Existing-but-unreadable, invalid/incomplete lists and list denial
+            # cannot become an empty lease/publication or permit a counter reset.
+            for response in ({'KeyCount': 1, 'Contents': [{'Key': key}]},
+                             {'KeyCount': 0, 'IsTruncated': True}, {},
+                             {'KeyCount': 1, 'Contents': [{'Key': 'outside/prefix'}]}):
+                stub.add_client_error('get_object', 'AccessDenied', http_status_code=403, expected_params=get)
+                stub.add_response('list_objects_v2', response, probe)
+                with self.assertRaises(ClientError): objects.get(key)
+            for code, status in [('AccessDenied', 403), ('SlowDown', 503)]:
+                stub.add_client_error('get_object', 'AccessDenied', http_status_code=403, expected_params=get)
+                stub.add_client_error('list_objects_v2', code, http_status_code=status, expected_params=probe)
+                with self.assertRaises(ClientError): objects.get(key)
+            stub.add_client_error('get_object', 'SlowDown', http_status_code=503, expected_params=get)
+            with self.assertRaises(ClientError): objects.get(key)
             stub.assert_no_pending_responses()
 
     def test_pack_prunes_only_new_copy_and_never_changes_source_or_selects(self):

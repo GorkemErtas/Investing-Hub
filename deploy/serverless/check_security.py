@@ -47,11 +47,24 @@ def check(template):
     bucket = resources['Publications']
     assert bucket['DeletionPolicy'] == bucket['UpdateReplacePolicy'] == 'Retain'
     assert all(bucket['Properties']['PublicAccessBlockConfiguration'].values())
-    # Missing initial keys must be distinguishable from an IAM denial. Without
-    # ListBucket S3 returns 403, preventing safe first-counter/head creation.
-    for role in ('ApiRole', 'MinuteRole'):
+    # Prefix-scoped discovery supports bounded missing-key probes. Object
+    # permissions stay in separate statements, without s3:prefix conditions.
+    prefixes = {
+        'ApiRole': ['publications/minute/current.json', 'publications/daily/current.json',
+                    'publications/minute/generations/*/forecasts-v2.json',
+                    'publications/minute/generations/*/objective-forecasts.json',
+                    'publications/daily/generations/*/predictions.json', 'limits/public/*'],
+        'MinuteRole': [{'Fn::Sub': 'models/${ModelManifestSha256}/manifest.json'},
+                       {'Fn::Sub': 'models/${ModelManifestSha256}/local/*'}, 'publications/minute/*'],
+    }
+    for role, allowed in prefixes.items():
         rows = [row for p in resources[role]['Properties']['Policies'] for row in p['PolicyDocument']['Statement']]
-        assert any(row['Action'] == 's3:ListBucket' and row['Resource'] == {'Fn::GetAtt': 'Publications.Arn'} for row in rows), role
+        listing = [row for row in rows if 's3:ListBucket' in
+                   (row['Action'] if isinstance(row['Action'], list) else [row['Action']])]
+        assert len(listing) == 1, role
+        assert listing[0] == {'Effect': 'Allow', 'Action': 's3:ListBucket',
+                              'Resource': {'Fn::GetAtt': 'Publications.Arn'},
+                              'Condition': {'StringLike': {'s3:prefix': allowed}}}, role
     assert template['Parameters']['EnableInference']['Default'] == 'false'
     assert resources['MinuteFunction']['Condition'] == 'InferenceEnabled'
     assert all('ProvisionedConcurrencyConfig' not in r.get('Properties', {}) for r in resources.values())

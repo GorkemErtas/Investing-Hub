@@ -107,11 +107,20 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
-              # S3 returns 403 for missing keys without ListBucket. Required for
-              # first-client counter creation; this grants key discovery only.
+              # Missing-key 403s use an exact-key ListObjectsV2 probe. Never
+              # grant root listing or discovery of models/private daily state.
               - Effect: Allow
                 Action: s3:ListBucket
                 Resource: !GetAtt Publications.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix:
+                      - publications/minute/current.json
+                      - publications/daily/current.json
+                      - publications/minute/generations/*/forecasts-v2.json
+                      - publications/minute/generations/*/objective-forecasts.json
+                      - publications/daily/generations/*/predictions.json
+                      - limits/public/*
               - Effect: Allow
                 Action: s3:GetObject
                 Resource:
@@ -183,6 +192,12 @@ Resources:
               - Effect: Allow
                 Action: s3:ListBucket
                 Resource: !GetAtt Publications.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix:
+                      - !Sub "models/${ModelManifestSha256}/manifest.json"
+                      - !Sub "models/${ModelManifestSha256}/local/*"
+                      - publications/minute/*
               - Effect: Allow
                 Action: s3:GetObject
                 Resource:

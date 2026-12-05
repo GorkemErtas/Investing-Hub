@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { S3Client } from "@aws-sdk/client-s3";
+import { ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
 import { Readable } from "node:stream";
 import type { APIGatewayProxyEventV2, Context } from "aws-lambda";
 import type { ObjectStore } from "../src/serverless/objects";
@@ -522,9 +522,55 @@ describe("S3 publication integrity and freshness", () => {
       send.mockRejectedValueOnce({ name: "NoSuchKey" });
       expect(await store.get("missing.json", 2)).toBeUndefined();
       send.mockRejectedValueOnce({ name: "AccessDenied" });
+      send.mockResolvedValueOnce({
+        KeyCount: 1,
+        Contents: [{ Key: "state.json" }],
+      });
       await expect(store.get("state.json", 2)).rejects.toMatchObject({
         name: "AccessDenied",
       });
+    } finally {
+      send.mockRestore();
+    }
+  });
+  it("uses one exact-prefix probe for missing-key 403s without weakening denied reads", async () => {
+    const send = vi.spyOn(S3Client.prototype, "send");
+    const store = createS3Objects("offline-test-bucket");
+    const key = "limits/public/client.json";
+    const denied = { name: "AccessDenied", $metadata: { httpStatusCode: 403 } };
+    try {
+      for (const response of [
+        { KeyCount: 0 },
+        { KeyCount: 1, Contents: [{ Key: key + ".backup" }] },
+      ]) {
+        send.mockRejectedValueOnce(denied).mockResolvedValueOnce(response);
+        expect(await store.get(key, 1024)).toBeUndefined();
+        const [command, options] = send.mock.calls.at(-1)!;
+        expect(command).toBeInstanceOf(ListObjectsV2Command);
+        expect(command.input).toEqual({
+          Bucket: "offline-test-bucket",
+          Prefix: key,
+          MaxKeys: 1,
+        });
+        expect(options).toMatchObject({ abortSignal: expect.any(AbortSignal) });
+      }
+      for (const response of [
+        { KeyCount: 1, Contents: [{ Key: key }] },
+        { KeyCount: 0, IsTruncated: true },
+        {},
+        { KeyCount: 1, Contents: [{ Key: "outside/prefix" }] },
+      ]) {
+        send.mockRejectedValueOnce(denied).mockResolvedValueOnce(response);
+        await expect(store.get(key, 1024)).rejects.toBe(denied);
+      }
+      for (const failure of [denied, Error("List unavailable")]) {
+        send.mockRejectedValueOnce(denied).mockRejectedValueOnce(failure);
+        await expect(store.get(key, 1024)).rejects.toBe(failure);
+      }
+      const before = send.mock.calls.length;
+      send.mockRejectedValueOnce(Error("Get unavailable"));
+      await expect(store.get(key, 1024)).rejects.toThrow("Get unavailable");
+      expect(send.mock.calls.length).toBe(before + 1);
     } finally {
       send.mockRestore();
     }

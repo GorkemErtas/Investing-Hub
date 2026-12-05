@@ -1,5 +1,4 @@
 """Evaluate this template's IAM subset offline; not effective account IAM proof."""
-import fnmatch
 import json
 from pathlib import Path
 import re
@@ -16,6 +15,12 @@ VALUES = {
     **{name+'.Arn': f'arn:aws:lambda:eu-north-1:111122223333:function/{name}' for name in ('ApiFunction', 'MinuteFunction')},
     **{name+'.Arn': f'arn:aws:logs:eu-north-1:111122223333:log-group:{name}:*' for name in ('ApiLogs', 'MinuteLogs', 'DailyLogs')},
 }
+
+
+def wildcard_match(value, pattern):
+    # IAM wildcards are only * and ?; shell character classes are literal.
+    return re.fullmatch(re.escape(pattern).replace(r'\*', '.*').replace(r'\?', '.'),
+                        value, flags=re.DOTALL) is not None
 
 
 def resolve(value):
@@ -35,6 +40,8 @@ def resolve(value):
 
 def conditions_match(conditions, context):
     for operator, conditions_by_key in conditions.items():
+        if operator not in ('Null', 'StringEquals', 'ArnEquals', 'StringLike', 'ArnLike', 'Bool'):
+            raise ValueError('unsupported_iam_condition: '+operator)
         for key, expected in conditions_by_key.items():
             values = expected if isinstance(expected, list) else [expected]
             if operator == 'Null':
@@ -43,8 +50,8 @@ def conditions_match(conditions, context):
                 match = False
             elif operator in ('StringEquals', 'ArnEquals'):
                 match = str(context[key]) in map(str, values)
-            elif operator == 'ArnLike':
-                match = any(fnmatch.fnmatchcase(str(context[key]), pattern) for pattern in values)
+            elif operator in ('ArnLike', 'StringLike'):
+                match = any(wildcard_match(str(context[key]), str(pattern)) for pattern in values)
             elif operator == 'Bool':
                 match = str(context[key]).lower() == str(expected).lower()
             else:
@@ -57,8 +64,8 @@ def conditions_match(conditions, context):
 def matches(statement, action, resource, context):
     actions = statement['Action'] if isinstance(statement['Action'], list) else [statement['Action']]
     resources = statement['Resource'] if isinstance(statement['Resource'], list) else [statement['Resource']]
-    return (any(fnmatch.fnmatchcase(action.lower(), a.lower()) for a in actions) and
-            any(fnmatch.fnmatchcase(resource, r) for r in resources) and
+    return (any(wildcard_match(action.lower(), a.lower()) for a in actions) and
+            any(wildcard_match(resource, r) for r in resources) and
             conditions_match(statement.get('Condition', {}), context))
 
 
@@ -81,7 +88,8 @@ def audit(template):
         actual = decision(template, role, action, resource, context)
         if (actual == 'allowed') != expected:
             raise AssertionError((role, action, resource, expected, actual))
-        cases.append({'role': role, 'action': action, 'resource': resource, 'decision': actual})
+        cases.append({'role': role, 'action': action, 'resource': resource,
+                      'context': context or {}, 'decision': actual})
     public = ['publications/minute/current.json', 'publications/daily/current.json',
               'publications/minute/generations/id/forecasts-v2.json',
               'publications/minute/generations/id/objective-forecasts.json',
@@ -89,6 +97,36 @@ def audit(template):
     model = 'models/'+'a'*64+'/local/selected.json'
     state = 'publications/daily/generations/id/state.sqlite3'
     create, update = {'s3:if-none-match': '*'}, {'s3:if-match': 'etag'}
+    manifest = 'models/'+'a'*64+'/manifest.json'
+    # Actual probe Prefix values, plus broad/root/cross-role/wrong-pin attempts.
+    # No prefix is deliberately distinct from an explicitly empty prefix.
+    api_prefixes = [*public, 'limits/public/', 'limits/public/key.json',
+                    'publications/minute/generations/nested/id/forecasts-v2.json']
+    minute_prefixes = [manifest, model, 'models/'+'a'*64+'/local/',
+                       'publications/minute/', 'publications/minute/current.json',
+                       'publications/minute/generations/id/data.json']
+    denied_prefixes = ['', '/', '*', 'publications/', 'publications/minute',
+                       'publications/daily/', 'limits/', 'limits/private/key.json',
+                       'models/', 'models/'+'a'*64+'/',
+                       manifest.replace('a'*64, 'b'*64), model.replace('a'*64, 'b'*64),
+                       state, 'Publications/minute/current.json',
+                       'limits/publicity/key.json', 'publications/minutely/current.json']
+    for role, allowed in [('ApiRole', api_prefixes), ('MinuteRole', minute_prefixes)]:
+        for prefix in sorted(set(api_prefixes + minute_prefixes + denied_prefixes)):
+            expected = (prefix in api_prefixes if role == 'ApiRole' else
+                        prefix == manifest or prefix.startswith('models/'+'a'*64+'/local/') or
+                        prefix.startswith('publications/minute/'))
+            case(role, 's3:ListBucket', bucket, expected,
+                 {'s3:prefix': prefix}, absolute=True)
+        case(role, 's3:ListBucket', bucket, False, absolute=True)
+        for prefix in allowed:
+            case(role, 's3:ListBucket', bucket, False,
+                 {'s3:prefix': prefix, 'aws:SecureTransport': False}, absolute=True)
+            case(role, 's3:ListBucket', bucket+'-other', False,
+                 {'s3:prefix': prefix}, absolute=True)
+        case(role, 's3:ListBucketVersions', bucket, False,
+             {'s3:prefix': allowed[0]}, absolute=True)
+        case(role, 's3:ListAllMyBuckets', '*', False, absolute=True)
     for key in public:
         case('ApiRole', 's3:GetObject', key, True)
         case('ApiRole', 's3:PutObject', key, False, create)
@@ -97,6 +135,22 @@ def audit(template):
         case('ApiRole', 's3:PutObject', key, False, create)
     case('ApiRole', 's3:PutObject', 'limits/public/key.json', True, create)
     case('ApiRole', 's3:PutObject', 'limits/public/key.json', True, update)
+    case('ApiRole', 's3:GetObject', 'limits/public/key.json', True)
+    case('ApiRole', 's3:GetObject', manifest, False)
+    case('MinuteRole', 's3:GetObject', manifest, True)
+    for role, key in [('ApiRole', public[0]), ('MinuteRole', model)]:
+        for action in ('s3:DeleteObject', 's3:DeleteObjectVersion', 's3:GetObjectVersion'):
+            case(role, action, key, False)
+        case(role, 's3:GetObject', key, False, {'aws:SecureTransport': False})
+        case(role, 's3:GetObject', bucket+'-other/'+key, False, absolute=True)
+    for key in ('limits/private/key.json', 'limits/publicity/key.json'):
+        for action in ('s3:GetObject', 's3:PutObject'):
+            case('ApiRole', action, key, False)
+    # Discovery permissions must never condition or broaden object operations.
+    case('ApiRole', 's3:GetObject', model, False, {'s3:prefix': 'limits/public/'})
+    case('MinuteRole', 's3:GetObject', model, True, {'s3:prefix': ''})
+    case('MinuteRole', 's3:GetObject', 'publications/minute/current.json', True)
+    case('MinuteRole', 's3:GetObject', state, False)
     for role, kind, other in [('MinuteRole', 'minute', 'daily')]:
         case(role, 's3:GetObject', model, True)
         case(role, 's3:GetObject', 'models/'+'a'*64+'/daily-state.sqlite3', kind == 'daily')

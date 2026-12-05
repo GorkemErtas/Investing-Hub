@@ -1,5 +1,6 @@
 import {
   GetObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -44,6 +45,24 @@ export function createS3Objects(bucket: string): ObjectStore {
         return { bytes: Buffer.concat(chunks), etag: result.ETag };
       } catch (error) {
         if ((error as { name?: string }).name === "NoSuchKey") return undefined;
+        if ((error as { name?: string }).name === "AccessDenied") {
+          // Prefix-conditioned ListBucket need not give GET a missing-key 404.
+          // General-purpose S3 buckets list lexically: an existing exact key
+          // comes first. One authorized, bounded probe can prove absence.
+          const result = await client.send(
+            new ListObjectsV2Command({ Bucket: bucket, Prefix: key, MaxKeys: 1 }),
+            { abortSignal: AbortSignal.timeout(3000) },
+          );
+          const keys = result.Contents ?? [];
+          if (
+            result.KeyCount === keys.length &&
+            keys.length <= 1 &&
+            !(keys.length === 0 && result.IsTruncated) &&
+            keys.every((item) => item.Key?.startsWith(key)) &&
+            !keys.some((item) => item.Key === key)
+          )
+            return undefined;
+        }
         throw error;
       }
     },

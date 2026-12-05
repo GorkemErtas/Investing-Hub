@@ -22,6 +22,20 @@ class Objects:
             result = self.client.get_object(Bucket=self.bucket, Key=key)
         except self.client.exceptions.NoSuchKey:
             return None
+        except Exception as error:
+            if getattr(error, 'response', {}).get('Error', {}).get('Code') != 'AccessDenied':
+                raise
+            # A prefix-conditioned ListBucket grant may leave missing GETs at
+            # 403. General-purpose S3 listing is lexical, so an existing exact
+            # key is first. Never interpret a denied/failed probe as absence.
+            probe = self.client.list_objects_v2(Bucket=self.bucket, Prefix=key, MaxKeys=1)
+            keys = probe.get('Contents', [])
+            if (probe.get('KeyCount') == len(keys) and len(keys) <= 1 and
+                    not (not keys and probe.get('IsTruncated')) and
+                    all(item.get('Key', '').startswith(key) for item in keys) and
+                    not any(item.get('Key') == key for item in keys)):
+                return None
+            raise
         with result['Body'] as stream:
             if result['ContentLength'] > limit:
                 raise ValueError('object_too_large')

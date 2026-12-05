@@ -113,6 +113,10 @@ def portfolio_estimate(visitors, *, cloud_refreshes=0, optional_inference=False,
     # calls do not read forecasts. Budget a 100% static origin miss rate.
     gets = calls + visitors*5 + visitors*10 + cloud_refreshes*77
     puts = calls + 200 + 8 + cloud_refreshes*4
+    # Conservative initialization budget: a LIST probe for every API counter
+    # read, both manual publication heads and each optional refresh head.
+    # Existing readable keys need no probe. LIST uses the PUT/LIST request rate.
+    probes = calls + 2 + cloud_refreshes
     logs = (calls*1024+50*1024+cloud_refreshes*16*1024)/1e9
     transfer = calls*20*1024/1e9
     if backend_allowances:
@@ -122,6 +126,7 @@ def portfolio_estimate(visitors, *, cloud_refreshes=0, optional_inference=False,
         'ACM non-exportable public certificate': 0.,
         'S3 Standard storage (0.25 GB budget)': 0. if storage_credit else .25*RATES['s3GbMonth'],
         'S3 requests (API limiting, snapshots, frontend)': gets*RATES['s3Get']+puts*RATES['s3Put'],
+        'S3 missing-key probes (LIST budget)': probes*RATES['s3Put'],
         'Lambda requests': requests*RATES['lambdaRequest'],
         'Lambda compute': compute*RATES['lambdaGbSecond'],
         'HTTP API': calls*RATES['httpApiRequest'],
