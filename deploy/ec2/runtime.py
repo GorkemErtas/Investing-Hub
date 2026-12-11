@@ -58,25 +58,32 @@ def run_job(kind, data, stop, heartbeat):
         terminate(process)
 
 
-def choose_job(state, now, next_minute):
-    if should_run(state, now):
+def choose_job(state, now, next_minute, *, daily_enabled=True, minute_enabled=True):
+    if daily_enabled and should_run(state, now):
         return 'daily'
-    return 'minute' if now.timestamp() >= next_minute else None
+    return 'minute' if minute_enabled and now.timestamp() >= next_minute else None
 
 
-def supervise(data=DATA, *, once=False):
-    stop = threading.Event()
-    for signum in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(signum, lambda *_: stop.set())
+def supervise(data=DATA, *, once=False, stop=None, daily_enabled=True, minute_enabled=True,
+              allow_unseeded=False, backup_enabled=False):
+    if stop is None:
+        stop = threading.Event()
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(signum, lambda *_: stop.set())
     # Every EC2 scheduler/one-shot invocation shares this OS-released lock.
     with job_lock(data/'ec2-service'):
-        verify_bundle(data)
+        seeded = (data/'bundle.json').is_file()
+        if seeded or not allow_unseeded:
+            verify_bundle(data)
         state_path, heartbeat = data/'ec2-scheduler.json', data/'ec2-heartbeat'
         state, next_minute = load_state(state_path), 0
         while not stop.is_set():
             heartbeat.touch()
             now = datetime.now(timezone.utc)
-            kind = choose_job(state, now, next_minute)
+            # Railway can start on an empty volume for operator-only import.
+            # Installation requires a restart before inference is enabled.
+            kind = choose_job(state, now, next_minute, daily_enabled=daily_enabled,
+                              minute_enabled=minute_enabled) if seeded else None
             if kind:
                 run_slot = slot(now)
                 if kind == 'daily':
@@ -90,6 +97,13 @@ def supervise(data=DATA, *, once=False):
                 if kind == 'daily':
                     if success:
                         state['lastSuccess'] = run_slot
+                        if backup_enabled:
+                            from backup import create_backup
+                            try:
+                                create_backup(data/'lifecycle.sqlite3', data/'backups')
+                                log('backup_finished')
+                            except Exception as error:
+                                log('backup_failed', error=type(error).__name__)
                     state['nextAttempt'] = 0 if success else finished.timestamp()+3600
                     save_state(state_path, state)
                 else:
