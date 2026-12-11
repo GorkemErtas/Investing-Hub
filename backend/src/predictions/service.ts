@@ -13,6 +13,7 @@ export interface PredictionReader {
 export function createPredictionReader(
   config: Config,
   now = Date.now,
+  remote?: () => Promise<ReturnType<typeof predictionPublicationSchema.parse>>,
 ): PredictionReader {
   type Publication = ReturnType<typeof predictionPublicationSchema.parse>;
   let cached: { key: string; value: Publication } | undefined;
@@ -72,6 +73,7 @@ export function createPredictionReader(
         reason,
       });
       try {
+        if (remote) return select(await remote());
         const [before, stamp] = await Promise.all([
           stat(config.ML_DATABASE_PATH, { bigint: true }),
           stat(config.PREDICTIONS_EXPORT_PATH, { bigint: true }),
@@ -89,6 +91,15 @@ export function createPredictionReader(
           publication.registry.size !== Number(after.size)
         )
           return unavailable("registry_changed_regenerate_predictions");
+        return select(publication);
+      } catch (error) {
+        return unavailable(
+          (error as NodeJS.ErrnoException).code === "ENOENT"
+            ? "no_prediction_publication"
+            : "invalid_prediction_publication",
+        );
+      }
+      function select(publication: Publication): Prediction {
         if (
           Date.parse(publication.generatedAt) > now() ||
           now() - Date.parse(publication.generatedAt) > 86400000
@@ -105,12 +116,6 @@ export function createPredictionReader(
         )
           return unavailable("prediction_expired");
         return { ...result };
-      } catch (error) {
-        return unavailable(
-          (error as NodeJS.ErrnoException).code === "ENOENT"
-            ? "no_prediction_publication"
-            : "invalid_prediction_publication",
-        );
       }
     },
   };

@@ -41,11 +41,11 @@ export function unavailableForecast(
 export function createForecastReader(
   config: Config,
   now = Date.now,
-): ForecastReader {
-  const load = createSnapshotLoader(
+  load = createSnapshotLoader(
     config.FORECASTS_EXPORT_PATH,
     forecastPublicationSchema,
-  );
+  ),
+): ForecastReader {
   return {
     async read(symbol, horizon) {
       if (horizon === "1M")
