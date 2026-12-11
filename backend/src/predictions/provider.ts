@@ -24,10 +24,10 @@ export function createHttpPublicationLoader<T>(
 ) {
   let pending: Promise<T> | undefined;
   let retryAt = 0;
+  let failure: unknown;
   return () => {
     if (pending) return pending;
-    if (performance.now() < retryAt)
-      return Promise.reject(Error("ML unavailable"));
+    if (performance.now() < retryAt) return Promise.reject(failure);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), config.ML_TIMEOUT_MS);
     pending = (async () => {
@@ -69,6 +69,7 @@ export function createHttpPublicationLoader<T>(
           throw Error("Publication checksum");
         return schema.parse(JSON.parse(envelope.payload));
       } catch (error) {
+        failure = error;
         retryAt = performance.now() + 1000;
         throw error;
       } finally {

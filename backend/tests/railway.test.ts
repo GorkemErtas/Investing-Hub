@@ -218,11 +218,12 @@ describe("Railway forecast provider", () => {
       }, 100);
       const provider = createForecastProvider(config);
       const begin = performance.now();
-      expect((await provider.forecasts.read("BTCUSDT", "15m")).status).toBe(
-        "unavailable",
-      );
+      const first = await provider.forecasts.read("BTCUSDT", "15m");
+      expect(first.status).toBe("unavailable");
       expect(performance.now() - begin).toBeLessThan(2000);
-      await provider.forecasts.read("BTCUSDT", "15m");
+      expect((await provider.forecasts.read("BTCUSDT", "15m")).reason).toBe(
+        first.reason,
+      );
       expect(calls).toHaveLength(1); // bounded backoff, no stale success fallback
       const market = {
         markets: vi.fn().mockResolvedValue([{ symbol: "BTCUSDT" }]),
