@@ -8,6 +8,7 @@ import {
   HistogramSeries,
   LineSeries,
   createChart,
+  type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { CandlestickChart, ChartNoAxesCombined } from 'lucide-react';
@@ -22,6 +23,14 @@ import { useCandles } from '../lib/api';
 import { fibonacciLevels, movingAverage } from '@investing-hub/shared/analysis';
 import { money, turkeyTime, percent } from '../lib/format';
 import { Coin, ErrorState, Notice, Skeleton, Status } from './ui';
+
+function chartTimeDate(time: Time) {
+  return new Date(
+    typeof time === 'number'
+      ? time * 1000
+      : Date.UTC(time.year, time.month - 1, time.day),
+  );
+}
 
 function Canvas({
   data,
@@ -61,24 +70,24 @@ function Canvas({
         borderVisible: false,
         timeVisible: true,
         shiftVisibleRangeOnNewBar: false,
-        tickMarkFormatter: (time) =>
+        tickMarkFormatter: (time: Time) =>
           new Intl.DateTimeFormat(locale, {
             timeZone: 'Europe/Istanbul',
             day: '2-digit',
             month: '2-digit',
             hour: '2-digit',
             minute: '2-digit',
-          }).format(new Date(Number(time) * 1000)),
+          }).format(chartTimeDate(time)),
       },
       localization: {
         locale,
         priceFormatter: (price: number) => money(price),
-        timeFormatter: (time) =>
+        timeFormatter: (time: Time) =>
           new Intl.DateTimeFormat(locale, {
             timeZone: 'Europe/Istanbul',
             dateStyle: 'short',
             timeStyle: 'short',
-          }).format(new Date(Number(time) * 1000)),
+          }).format(chartTimeDate(time)),
       },
     });
     const time = (c: Candle) => Math.floor(c.openTime / 1000) as UTCTimestamp;
