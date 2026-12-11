@@ -1,5 +1,5 @@
 import { i18n } from './i18n';
-import { localeValue, formatDate, formatNumber } from '@investing-hub/shared/localization';
+import { localeValue, formatNumber } from '@investing-hub/shared/localization';
 export const number = (value: number | null | undefined, options: Intl.NumberFormatOptions = {}) =>
   formatNumber(value, localeValue(i18n.resolvedLanguage), options);
 const TURKEY_TIME_ZONE = 'Europe/Istanbul';
