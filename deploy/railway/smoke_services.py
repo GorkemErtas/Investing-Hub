@@ -94,8 +94,18 @@ def main():
         assert get('/api/health')[0] == 200
         assert json.loads(get('/api/v3/forecasts/BTCUSDT?horizon=1m')[1])['direction']['status'] == 'unavailable'
         docker('restart', '--time', '20', backend)
-        time.sleep(3)
-        assert get('/api/health')[0] == 200, 'Nginx failed to resolve an independent backend restart'
+        # A restarted container may receive a new address. Allow the configured
+        # ten-second resolver TTL plus startup, with a bounded recovery deadline.
+        deadline = time.monotonic()+40
+        while time.monotonic() < deadline:
+            try:
+                if get('/api/health')[0] == 200:
+                    break
+            except (URLError, OSError):
+                pass
+            time.sleep(1)
+        else:
+            raise AssertionError('Nginx failed to resolve an independent backend restart')
         docker('stop', '--time', '20', backend, frontend)
         for container in (backend, frontend):
             assert json.loads(docker('inspect', container))[0]['State']['ExitCode'] == 0

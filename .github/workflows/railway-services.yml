@@ -19,6 +19,7 @@ jobs:
           docker build --build-arg RUNTIME_TARGET=railway-ml -t investing-hub-ml:test .
       - run: python deploy/railway/smoke_services.py
       - name: Record image sizes (not a runtime memory measurement)
+        if: always()
         run: docker image inspect investing-hub-frontend:test investing-hub-backend:test investing-hub-ml:test --format '{{.RepoTags}} {{.Size}}'
   contracts:
     runs-on: ubuntu-latest
