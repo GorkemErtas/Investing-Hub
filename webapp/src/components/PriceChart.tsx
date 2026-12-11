@@ -73,12 +73,12 @@ function Canvas({
       localization: {
         locale,
         priceFormatter: (price: number) => money(price),
-        timeFormatter: (time: number) =>
+        timeFormatter: (time) =>
           new Intl.DateTimeFormat(locale, {
             timeZone: 'Europe/Istanbul',
             dateStyle: 'short',
             timeStyle: 'short',
-          }).format(new Date(time * 1000)),
+          }).format(new Date(Number(time) * 1000)),
       },
     });
     const time = (c: Candle) => Math.floor(c.openTime / 1000) as UTCTimestamp;
