@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle, ArrowDownRight, ArrowUpRight, RefreshCw } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { assets, type DataMeta, type Symbol } from '@investing-hub/shared/contracts';
-import { percent, utc } from '../lib/format';
+import { percent, turkeyTime } from '../lib/format';
 
 export function Coin({ symbol, small = false }: { symbol: Symbol; small?: boolean }) {
   useTranslation();
@@ -41,13 +41,13 @@ export function Status({ meta, failed = false }: { meta?: DataMeta; failed?: boo
     <span
       className={`status ${meta.stale || failed ? 'warning-text' : ''}`}
       title={i18n.t('ui.sourceTimes', {
-        source: utc(meta.sourceTime),
-        fetched: utc(meta.fetchedAt),
+        source: turkeyTime(meta.sourceTime),
+        fetched: turkeyTime(meta.fetchedAt),
       })}
     >
       <i className={`status-dot ${meta.stale || failed ? 'offline' : ''}`} />
       {meta.stale || failed ? i18n.t('ui.staleLastAvailableData') : i18n.t('ui.publicMarketData')}
-      <span className="status-time"> · {utc(meta.fetchedAt)}</span>
+      <span className="status-time"> · {turkeyTime(meta.fetchedAt)}</span>
     </span>
   );
 }
