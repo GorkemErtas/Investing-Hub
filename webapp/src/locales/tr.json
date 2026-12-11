@@ -173,6 +173,7 @@
     "usdt": "/ USDT",
     "spotMarket": "spot piyasa",
     "candleInterval": "Mum aralığı",
+    "oneMinuteInterval": "1 dakikalık mumlar",
     "candlestickChart": "Mum grafiği",
     "areaChart": "Alan grafiği",
     "hide": "Gizle",

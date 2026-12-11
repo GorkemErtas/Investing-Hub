@@ -697,6 +697,8 @@ h1 {
 }
 .chart-toolbar {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: space-between;
   align-items: center;
   padding: 3px 22px 13px;
@@ -708,6 +710,10 @@ h1 {
   padding: 3px;
   border: 1px solid var(--border);
   border-radius: 6px;
+}
+.chart-toolbar .segmented {
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 .segmented button {
   display: flex;

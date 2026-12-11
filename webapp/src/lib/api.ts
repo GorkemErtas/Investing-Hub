@@ -46,8 +46,9 @@ export const useCandles = (symbol: Symbol, interval: Interval) =>
     queryKey: ['candles', symbol, interval],
     queryFn: ({ signal }) =>
       get(`/candles/${symbol}?interval=${interval}`, candlesResponseSchema, signal),
-    staleTime: 30000,
-    refetchInterval: 60000,
+    staleTime: interval === '1m' ? 10000 : 30000,
+    refetchInterval: interval === '1m' ? 15000 : 60000,
+    refetchIntervalInBackground: false,
     retry: 1,
   });
 export const usePrediction = (symbol: Symbol) =>

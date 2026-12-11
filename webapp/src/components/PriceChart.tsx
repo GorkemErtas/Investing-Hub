@@ -11,7 +11,13 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { CandlestickChart, ChartNoAxesCombined } from 'lucide-react';
-import { assets, type Candle, type Interval, type Symbol } from '@investing-hub/shared/contracts';
+import {
+  assets,
+  intervalSchema,
+  type Candle,
+  type Interval,
+  type Symbol,
+} from '@investing-hub/shared/contracts';
 import { useCandles } from '../lib/api';
 import { fibonacciLevels, movingAverage } from '@investing-hub/shared/analysis';
 import { money, utc, percent } from '../lib/format';
@@ -31,7 +37,8 @@ function Canvas({
   const { i18n: language } = useTranslation();
   const locale = language.resolvedLanguage ?? 'tr-TR';
   const ref = useRef<HTMLDivElement>(null);
-  const [hover, setHover] = useState<Candle | null>(null);
+  const [hoverTime, setHoverTime] = useState<number | null>(null);
+  const update = useRef<((candles: Candle[]) => void) | null>(null);
   useEffect(() => {
     if (!ref.current) return;
     const dark = theme === 'dark';
@@ -50,7 +57,7 @@ function Canvas({
         horzLines: { color: dark ? '#ffffff08' : '#162b4010' },
       },
       rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.23 } },
-      timeScale: { borderVisible: false, timeVisible: true },
+      timeScale: { borderVisible: false, timeVisible: true, shiftVisibleRangeOnNewBar: false },
       localization: { locale, priceFormatter: (price: number) => money(price) },
     });
     const time = (c: Candle) => Math.floor(c.openTime / 1000) as UTCTimestamp;
@@ -69,41 +76,14 @@ function Canvas({
             bottomColor: '#31c9a100',
             lineWidth: 2,
           });
-    if (mode === 'candles')
-      series.setData(
-        data.map((c) => ({
-          time: time(c),
-          open: c.open,
-          high: c.high,
-          low: c.low,
-          close: c.close,
-        })),
-      );
-    else series.setData(data.map((c) => ({ time: time(c), value: c.close })));
-    if (analysis) {
-      const average = chart.addSeries(LineSeries, {
-        color: '#dbaf6d',
-        lineWidth: 1,
-        priceLineVisible: false,
-        lastValueVisible: false,
-      });
-      average.setData(
-        movingAverage(data).map((p) => ({
-          time: Math.floor(p.openTime / 1000) as UTCTimestamp,
-          value: p.value,
-        })),
-      );
-      fibonacciLevels(data).forEach((level) =>
-        series.createPriceLine({
-          price: level.price,
-          color: '#8293a677',
+    const average = analysis
+      ? chart.addSeries(LineSeries, {
+          color: '#dbaf6d',
           lineWidth: 1,
-          lineStyle: 2,
-          axisLabelVisible: false,
-          title: percent(level.ratio * 100),
-        }),
-      );
-    }
+          priceLineVisible: false,
+          lastValueVisible: false,
+        })
+      : null;
     const volume = chart.addSeries(HistogramSeries, {
       priceScaleId: 'volume',
       priceFormat: { type: 'volume' },
@@ -111,20 +91,81 @@ function Canvas({
       lastValueVisible: false,
     });
     volume.priceScale().applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
-    volume.setData(
-      data.map((c) => ({
-        time: time(c),
-        value: c.volume,
-        color: c.close >= c.open ? '#31c9a130' : '#ed728830',
-      })),
-    );
-    chart.timeScale().fitContent();
+    let previous: Candle[] = [];
+    let levels: ReturnType<typeof series.createPriceLine>[] = [];
+    update.current = (candles) => {
+      const scale = chart.timeScale();
+      const range = scale.getVisibleLogicalRange();
+      const following = range !== null && range.to >= previous.length - 1;
+      // Binance's fixed 180-bar window drops old bars as a new minute arrives.
+      // Anchor a panned view to the surviving timestamps, not the old array indices.
+      const removed = previous.findIndex((c) => c.openTime === candles[0]?.openTime);
+      const prepended = candles.findIndex((c) => c.openTime === previous[0]?.openTime);
+      const offset = following
+        ? candles.length - previous.length
+        : removed >= 0
+          ? -removed
+          : Math.max(0, prepended);
+      if (mode === 'candles')
+        series.setData(
+          candles.map((c) => ({
+            time: time(c),
+            open: c.open,
+            high: c.high,
+            low: c.low,
+            close: c.close,
+          })),
+        );
+      else series.setData(candles.map((c) => ({ time: time(c), value: c.close })));
+      volume.setData(
+        candles.map((c) => ({
+          time: time(c),
+          value: c.volume,
+          color: c.close >= c.open ? '#31c9a130' : '#ed728830',
+        })),
+      );
+      average?.setData(
+        movingAverage(candles).map((p) => ({
+          time: Math.floor(p.openTime / 1000) as UTCTimestamp,
+          value: p.value,
+        })),
+      );
+      levels.forEach((level) => series.removePriceLine(level));
+      levels = analysis
+        ? fibonacciLevels(candles).map((level) =>
+            series.createPriceLine({
+              price: level.price,
+              color: '#8293a677',
+              lineWidth: 1,
+              lineStyle: 2,
+              axisLabelVisible: false,
+              title: percent(level.ratio * 100),
+            }),
+          )
+        : [];
+      if (range && previous.length) {
+        const shifted = { from: range.from + offset, to: range.to + offset };
+        // If the entire viewed history expired, keep the zoom at the oldest data.
+        if (shifted.to < 0) {
+          shifted.from = 0;
+          shifted.to = range.to - range.from;
+        }
+        scale.setVisibleLogicalRange(shifted);
+      } else if (candles.length) scale.fitContent();
+      previous = candles;
+    };
     chart.subscribeCrosshairMove((p) => {
-      setHover(p.time ? (data.find((c) => time(c) === p.time) ?? null) : null);
+      setHoverTime(typeof p.time === 'number' ? p.time * 1000 : null);
     });
-    return () => chart.remove();
+    return () => {
+      update.current = null;
+      chart.remove();
+    };
+  }, [mode, theme, analysis, locale]);
+  useEffect(() => {
+    update.current?.(data);
   }, [data, mode, theme, analysis, locale]);
-  const candle = hover ?? data.at(-1);
+  const candle = data.find((c) => c.openTime === hoverTime) ?? data.at(-1);
   return (
     <>
       <div className="ohlc" aria-live="off">
@@ -207,9 +248,10 @@ export function PriceChart({
       </div>
       <div className="chart-toolbar">
         <div className="segmented" aria-label={i18n.t('priceChart.candleInterval')}>
-          {(['15m', '1h', '4h', '1d', '1w', '1M'] as Interval[]).map((i) => (
+          {intervalSchema.options.map((i) => (
             <button
               key={i}
+              title={i === '1m' ? i18n.t('priceChart.oneMinuteInterval') : undefined}
               aria-pressed={interval === i}
               className={interval === i ? 'selected' : ''}
               onClick={() => setInterval(i)}
