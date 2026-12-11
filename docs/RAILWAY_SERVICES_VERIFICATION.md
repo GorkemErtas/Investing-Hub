@@ -14,6 +14,7 @@ training or production data access/mutation was performed.
 | `npm run typecheck` | shared, backend, web and scripts passed |
 | `npm run lint` | passed, zero ESLint warnings |
 | `npm run build` | shared, Express and Vite production builds passed |
+| `npm run test:browser` | 29 passed: forecasts, expiry, unavailable states, account/guest portfolios and localization |
 | `npm --prefix .railway run typecheck` | passed with the pinned Railway SDK |
 | Full Python discovery | 149 passed |
 | `python -m unittest discover -s ml -p test_railway_services.py` | six passed, real loopback HTTP and disposable SQLite/registry data |
@@ -36,23 +37,45 @@ first-import checksums/model preservation, overwrite refusal and scheduler locks
 Existing forecasting suites cover atomic publication, daily and minute inference,
 selection and prospective objective confirmation gates. Tests use synthetic data.
 
-## Container and cloud acceptance still required
+## Verified in Linux CI
 
-Docker CLI is installed but Docker Desktop's Linux engine did not respond. Three
-container builds and the Nginx integration smoke were **not executed locally**.
-The new `.github/workflows/railway-services.yml` builds the three selected stages
-and runs `deploy/railway/smoke_services.py` against a disposable network and ML-only
-volume on Linux. It checks real Nginx ? Express ? Python communication, auth,
-publication/registry failure, frontend routes/headers/404s, no backend/ML public
-ports, no frontend/backend volume mounts, absent Torch, independent backend
-restart and graceful shutdown. A prepared workflow is not a passing CI result;
-review the PR checks before merging.
+[Workflow run 48745710157](https://github.com/GorkemErtas/Investing-Hub/actions/runs/48745710157)
+passed both contract and container jobs on commit `4b05d75`. All three Docker
+images built using the declared `RUNTIME_TARGET` ARGs. The smoke test exercised
+Nginx ? Express ? Python on a disposable network and ML-only volume. It passed
+routing, auth, registry-tampering rejection after a successful read, ML outage,
+frontend security headers and 404s, no public backend/ML ports, no frontend/backend
+mounts, absent Torch, independent backend restart and graceful shutdown.
 
-Not verified here: Railway ARG injection, actual private DNS/IPv6 resolution and
+The first smoke run found that the test's fixed three-second restart delay was
+shorter than Nginx's configured ten-second DNS cache. The corrected test permits
+startup/DNS recovery within a bounded forty-second deadline. Brief gateway errors
+while the old address expires remain possible during a backend replacement;
+independent deployment does not promise zero downtime.
+
+Docker's reported `image inspect .Size` values in that run were:
+
+| Image | Bytes | Approx. MiB |
+| --- | ---: | ---: |
+| Frontend | 28,780,388 | 27.4 |
+| Backend | 114,210,930 | 108.9 |
+| ML (no Torch) | 159,167,518 | 151.8 |
+
+These are Docker-reported image sizes for that runner/build, not RAM usage or a
+promise of a particular registry transfer size. The same workflow also passed
+JavaScript tests, lint, type checks/builds, IaC typecheck, and the inference-only
+Python Railway/EC2 suites. Docker Desktop's Linux engine was unavailable locally;
+container evidence comes from CI. The final backoff-reason consistency fix is
+covered by all eleven focused adapter tests and a backend typecheck; see current
+PR checks for the subsequent full workflow run.
+
+## Cloud acceptance still required
+
+Not verified here: Railway-specific ARG injection, actual Railway private DNS/IPv6 resolution and
 edge header behavior, the cloud IaC plan/application, volume upload CLI behavior,
 real artifact transfer, real Binance availability in the chosen region, daily or
 minute production inference, TLS/domain routing, live optional account providers,
-Linux image sizes, container CPU/RAM peaks, storage growth or billing.
+container CPU/RAM peaks, storage growth or billing.
 
 Resource allowances in the [deployment guide](RAILWAY.md) are starting estimates,
 not measured capacity. The 1 GiB IaC volume is a placeholder and must be resized

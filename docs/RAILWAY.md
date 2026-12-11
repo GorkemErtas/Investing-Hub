@@ -138,8 +138,10 @@ PostgreSQL, Redis, RabbitMQ or queue is added. Numerical threads are capped at o
 and finite workers release their memory between jobs. Three services add idle
 process overhead versus the old combined service but permit independent releases.
 The ML HTTP process retains Python/NumPy/pandas imports after first verification;
-measure **combined API + worker RSS**, not just the scheduler. Image sizes, Linux
-RSS, CPU load and real inference latency are not measured on this workstation.
+measure **combined API + worker RSS**, not just the scheduler. Linux CI reported Docker image sizes of approximately 27.4 MiB (frontend),
+108.9 MiB (backend) and 151.8 MiB (ML without Torch). These are image metrics,
+not RAM measurements; see [CI evidence](RAILWAY_SERVICES_VERIFICATION.md).
+Combined RSS, CPU load and real inference latency remain unmeasured.
 
 The IaC volume size of 1024 MiB is a placeholder. Size it from the verified
 snapshot and selected files **before import**, allowing initial staging + installed
@@ -183,7 +185,10 @@ training, selection or `local-prepare` during migration.
    volume space. Upload the verified extracted directory tree via the current
    Railway volume-file CLI into `/incoming/UNIQUE/data/ml` on the ML volume, keeping
    paths relative to the volume root (`/ml` corresponds to container `/data/ml`).
-   Use `railway volume files --help` for the installed CLI's recursive upload
+   Ensure the staged files/directories are readable by UID/GID 10001 before
+   starting import (use a private maintenance session to set ownership when the
+   upload tool creates root-owned private files). The entrypoint repairs only
+   `/data/ml`, not `/data/incoming`. Use `railway volume files --help` for the installed CLI's recursive upload
    syntax; do not use `--overwrite`. Compare destination checksums and run the
    same verifier. Upload/install are runtime volume operations, never a Docker
    build or pre-deploy command. [Volume CLI](https://docs.railway.com/cli/volume).
