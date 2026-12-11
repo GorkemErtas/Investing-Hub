@@ -134,11 +134,13 @@ def main():
     commands = parser.add_subparsers(dest='command', required=True)
     package = commands.add_parser('pack')
     package.add_argument('--output', type=Path, required=True)
+    package.add_argument('--db', type=Path, default=ROOT/'ml/data/lifecycle.sqlite3')
+    package.add_argument('--local', type=Path, default=ROOT/'ml/artifacts/local')
     verify = commands.add_parser('verify')
     verify.add_argument('--directory', type=Path, default=Path('/data/ml'))
     verify.add_argument('--transferred', action='store_true')
     args = parser.parse_args()
-    result = pack(args.output) if args.command == 'pack' else verify_bundle(args.directory, transferred=args.transferred)
+    result = pack(args.output, args.db, args.local) if args.command == 'pack' else verify_bundle(args.directory, transferred=args.transferred)
     summary = {key: result[key] for key in ('archive', 'bytes', 'requiresTorch', 'policy') if key in result}
     summary['files'] = len(result['files']) if isinstance(result['files'], dict) else result['files']
     print(json.dumps(summary))

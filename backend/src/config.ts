@@ -12,7 +12,11 @@ const schema = z.object({
     .enum(["development", "test", "production"])
     .default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
-  BIND_HOST: z.enum(["127.0.0.1", "0.0.0.0", "::1"]).default("0.0.0.0"),
+  BIND_HOST: z.enum(["127.0.0.1", "0.0.0.0", "::1", "::"]).default("0.0.0.0"),
+  FORECAST_PROVIDER: z.enum(["filesystem", "http"]).default("filesystem"),
+  ML_INTERNAL_URL: optionalText,
+  ML_INTERNAL_TOKEN: optionalText,
+  ML_TIMEOUT_MS: z.coerce.number().int().min(100).max(5000).default(1500),
   CORS_ORIGINS: z
     .string()
     .default("http://localhost:3000,http://127.0.0.1:3000"),
@@ -79,6 +83,24 @@ const schema = z.object({
 });
 export function parseConfig(env: NodeJS.ProcessEnv) {
   const c = schema.parse(env);
+  if (c.FORECAST_PROVIDER === "http") {
+    const url = new URL(c.ML_INTERNAL_URL ?? "");
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      url.pathname !== "/" ||
+      url.search ||
+      url.hash ||
+      !(
+        c.ML_INTERNAL_TOKEN &&
+        /^[A-Za-z0-9_-]{32,256}$/.test(c.ML_INTERNAL_TOKEN)
+      )
+    )
+      throw new Error(
+        "HTTP forecasts require an internal origin and a strong ML_INTERNAL_TOKEN.",
+      );
+  }
   if (c.ALLOW_HTTP_IP_DEMO === "true" && c.MONGO_URI)
     throw new Error("HTTP IP demo mode requires accounts to be disabled.");
   if (
