@@ -10,7 +10,7 @@ import {
   type Transaction,
 } from '@investing-hub/shared/portfolio';
 import { useMarkets } from '../lib/api';
-import { money, utc, number } from '../lib/format';
+import { money, turkeyTime, number } from '../lib/format';
 import { Coin, Notice, Stat, Status } from '../components/ui';
 import { TransactionDialog } from '../components/TransactionDialog';
 
@@ -388,7 +388,7 @@ export function Portfolio({
             <tbody>
               {[...ledger.ordered].reverse().map((t) => (
                 <tr key={t.id}>
-                  <td>{utc(t.timestamp)}</td>
+                  <td>{turkeyTime(t.timestamp)}</td>
                   <td>{t.symbol.replace('USDT', '')}</td>
                   <td>
                     <span className={`side-badge ${t.side}`}>
@@ -406,7 +406,7 @@ export function Portfolio({
                         aria-label={i18n.t('portfolio.editTransaction', {
                           side: i18n.t('common:action.' + t.side),
                           symbol: t.symbol,
-                          date: utc(t.timestamp),
+                          date: turkeyTime(t.timestamp),
                         })}
                         onClick={() => setEditing(t)}
                       >
@@ -417,7 +417,7 @@ export function Portfolio({
                         aria-label={i18n.t('portfolio.removeTransaction', {
                           side: i18n.t('common:action.' + t.side),
                           symbol: t.symbol,
-                          date: utc(t.timestamp),
+                          date: turkeyTime(t.timestamp),
                         })}
                         onClick={() => removeTransaction(t.id)}
                       >
