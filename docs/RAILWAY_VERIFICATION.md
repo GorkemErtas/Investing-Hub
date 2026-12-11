@@ -1,3 +1,6 @@
+> Historical single-service verification. For the new three-service preparation,
+> see [current verification](RAILWAY_SERVICES_VERIFICATION.md).
+
 # Railway preparation verification — November 13, 2026
 
 Work started from `origin/main` at `e68be94` on the separate `feat/railway-docker` branch. PR #2 was inspected and was closed/unmerged at verification time; none of its VPS commits were merged or reused as a base.

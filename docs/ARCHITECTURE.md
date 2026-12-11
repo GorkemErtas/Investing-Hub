@@ -30,6 +30,27 @@ flowchart LR
   Daily --> Forecast
 ```
 
+## Optional Railway service boundary
+
+```mermaid
+flowchart LR
+  Browser -->|HTTPS, same origin| Web[Nginx + React/Vite]
+  Web -->|Railway private network /api| API[Express / TypeScript]
+  API --> Provider[Forecast provider]
+  Provider -->|authenticated private HTTP| ML[Python publication API + serial workers]
+  ML --> Volume[(ML-only /data: SQLite + selected artifacts + publications)]
+  Provider -. local / EC2 filesystem default .-> Files[Existing local publications]
+  API --> Market[Existing market providers]
+```
+
+Only the frontend is public. The backend never mounts the ML volume on Railway.
+The ML service validates local database and registry bindings before returning
+checksum envelopes; the backend keeps its shared schemas and freshness checks.
+ML unavailability does not gate market or portfolio routes. Docker stages and the
+serial inference scheduler are reused from EC2. See [settings and migration](RAILWAY.md)
+and [verified checks](RAILWAY_SERVICES_VERIFICATION.md). Local Windows and EC2
+continue to use the filesystem provider by default.
+
 ## Boundaries
 
 - `shared` depends only on Zod and Decimal. No DOM, React, AsyncStorage, filesystem or Express objects. Its pure ledger replays chronological transactions, capitalizes buy fees, deducts sell fees, preserves closed-position realized profit and refuses oversells/duplicate IDs. String inputs preserve eight-decimal precision; display conversion occurs after Decimal aggregation. Unknown valuations remain null.

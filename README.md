@@ -47,6 +47,12 @@ For an optional public portfolio demo, see the [AWS EC2 deployment guide](docs/A
 It uses Docker Compose and the existing selected local artifacts without training
 on EC2. Preparing the configuration does not deploy a public demo.
 
+For an optional Railway service split, see [Railway deployment](docs/RAILWAY.md):
+Nginx/Vite frontend, Express backend and internal Python ML API, with private
+service communication and an ML-only persistent volume. The prepared migration
+reuses existing EC2 artifacts without retraining. No Railway deployment or DNS
+change has been made. [Verification and remaining gates](docs/RAILWAY_SERVICES_VERIFICATION.md).
+
 ## Models and preserved features
 
 Local experimental selection minimizes development log loss for direction,

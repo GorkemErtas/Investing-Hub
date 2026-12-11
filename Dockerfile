@@ -1,4 +1,6 @@
-# Railway: one HTTP service and one daily worker share a single persistent disk.
+# Railway selects a reusable service stage via the non-secret RUNTIME_TARGET ARG.
+# The default retains the former all-in-one image for compatibility smoke tests.
+ARG RUNTIME_TARGET=legacy-railway
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -43,7 +45,7 @@ COPY --from=build /app/backend/dist ./backend/dist
 USER node
 EXPOSE 5000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD node -e "fetch('http://127.0.0.1:5000/api/health',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+    CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/api/health',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "backend/dist/server.js"]
 
 FROM caddy:2-alpine AS ec2-web
@@ -92,7 +94,35 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
     CMD ["python", "deploy/ec2/runtime.py", "--healthcheck"]
 CMD ["python", "deploy/ec2/runtime.py"]
 
-FROM python:3.13-slim-bookworm
+FROM ec2-api AS railway-backend
+ENV BIND_HOST=:: FORECAST_PROVIDER=http TRUST_EDGE_PROXY=true TRUST_RAILWAY_PROXY=false
+
+FROM nginx:stable-alpine AS railway-frontend
+ENV PORT=8080 NGINX_ENVSUBST_FILTER="^(PORT|BACKEND_HOST|BACKEND_PORT|NGINX_LOCAL_RESOLVERS)$" \
+    NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
+COPY --from=build /app/webapp/dist /usr/share/nginx/html
+COPY deploy/railway/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY deploy/railway/frontend-entrypoint.sh /docker-entrypoint.d/25-validate-upstream.sh
+RUN chmod 755 /docker-entrypoint.d/25-validate-upstream.sh
+STOPSIGNAL SIGQUIT
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=3s CMD wget -q --spider "http://127.0.0.1:$PORT/health" || exit 1
+
+FROM ec2-ml AS railway-ml
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends tini gosu \
+    && rm -rf /var/lib/apt/lists/*
+COPY deploy/railway/ml_service.py deploy/railway/publications.py deploy/railway/import_bundle.py ./deploy/railway/
+COPY deploy/railway/entrypoint.sh ./deploy/railway/entrypoint.sh
+RUN chmod 755 deploy/railway/entrypoint.sh
+ENV PORT=8080 ML_DAILY_ENABLED=false ML_MINUTE_ENABLED=false
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=4s --start-period=60s --retries=3 \
+    CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ['PORT']+'/health',timeout=3)"
+ENTRYPOINT ["/usr/bin/tini", "--", "/bin/sh", "/app/deploy/railway/entrypoint.sh"]
+CMD ["python", "deploy/railway/ml_service.py"]
+
+FROM python:3.13-slim-bookworm AS legacy-railway
 RUN python -m pip uninstall -y pip setuptools
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends tini gosu libstdc++6 libatomic1 libgomp1 \
@@ -125,3 +155,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
 # The entrypoint only initializes volume ownership as root, then drops privileges.
 ENTRYPOINT ["/usr/bin/tini", "--", "/bin/sh", "/app/deploy/railway/entrypoint.sh"]
 CMD ["python", "deploy/railway/runtime.py"]
+
+FROM ${RUNTIME_TARGET} AS runtime

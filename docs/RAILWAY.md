@@ -1,174 +1,230 @@
-# Railway Docker deployment
+# Railway: three independent services
 
-**Legacy reference.** The Railway production service has been removed. The current
-workflow is [local Windows execution](LOCAL_WINDOWS.md). This retained Docker,
-backup and supervision configuration is useful for isolated compatibility tests;
-it is not required for local startup and no deployment is performed automatically.
-Instructions below describe the former optional hosting architecture.
+Prepared configuration only. Nothing has been deployed. Local Windows startup,
+local Compose, EC2 Compose/Caddy and the optional AWS serverless configuration
+remain available. There is no new public demo.
 
-## Architecture
-
-Use **one always-on Railway service, one replica, one region and one persistent volume at `/data`**. The root `Dockerfile` builds React/Vite and Express and installs the existing pinned Python CPU dependencies. Express serves the built frontend, SPA routes and `/api` on `0.0.0.0:$PORT`. Railway terminates HTTPS. Local Compose and Nginx remain available separately.
-
-```text
-Browser -- HTTPS --> Railway edge --> Express ($PORT): React + /api
-                              Python supervisor --> finite daily Python job
-                                         |
-                                  /data/ml/ volume
-                                  lifecycle.sqlite3 (including model artifacts)
-                                  predictions.json, scheduler.json
-                                  logs/daily/, backups/
+```mermaid
+flowchart LR
+  Browser -->|HTTPS, relative /api| Edge[Railway HTTPS edge]
+  Edge --> Web[frontend: Nginx + Vite build]
+  Web -->|private HTTP, same /api URI| API[backend: Express / TypeScript]
+  API -->|private HTTP + bearer token| ML[ml: publication HTTP API]
+  ML --> Disk[(ML-only /data volume)]
+  Scheduler[ML serial scheduler] --> Daily[Finite daily inference]
+  Scheduler --> Minute[Finite price + direction/volatility inference]
+  Daily --> Disk
+  Minute --> Disk
+  API --> Market[Existing public market providers]
+  Browser --> Portfolio[Existing browser portfolio storage]
 ```
 
-The supervisor loads no ML libraries; the daily child exits between runs. HTTP handlers never perform inference. There is no automatic training or model selection. Existing model weights, metadata and forecast history are stored inside SQLite; the ignored `ml/artifacts` directory is not needed at runtime.
+Only **frontend** has a public domain. Backend and ML have neither public domains
+nor TCP proxies. Nginx preserves `/api` and query strings; Vite keeps relative
+same-origin requests and receives no private hostnames or credentials. All three
+services must share one Railway project/environment and preferably one region.
+Private DNS is available at runtime, including IPv6-only legacy environments;
+Express and Python bind dual-stack `::`, and Nginx discovers the container DNS
+resolver and resolves its backend every ten seconds. [Private networking](https://docs.railway.com/networking/private-networking/how-it-works).
 
-A separate Railway cron/API service cannot access this disk. Copying JSON without the matching database would fail the API's registry stamp checks. Co-locating them avoids a synchronization protocol and extra services. Do not add replicas or another writer. Railway volumes prohibit replicas and overlapping mounted deployments, so redeployments have brief downtime. [Volume constraints](https://docs.railway.com/volumes/reference).
+## Builds and Railway settings
 
-Start with one CPU, approximately 1 GiB RAM and a 1 GiB volume, then measure the daily memory/storage peak before reducing limits. The CPU Torch dependency supports existing LSTM models but makes the image larger. Only the small supervisor and Node stay resident between jobs. Configure spending alerts and watch storage: the ledger and seven retained local backups grow over time. No Redis, PostgreSQL, queue or paid data/AI service is added.
+All services use the **repository root** and root `Dockerfile` with the Dockerfile
+builder. The non-secret `RUNTIME_TARGET` build ARG selects a final stage; Railway
+passes a matching service variable to declared Docker ARGs. No undocumented
+Docker-target setting or copied Dockerfiles are needed. The root default still
+builds the former combined image for retained compatibility tests; always set the
+service variable below. [Railway Docker ARGs](https://docs.railway.com/builds/dockerfiles).
 
-## GitHub connection and service settings
+| Setting | frontend | backend | ml |
+| --- | --- | --- | --- |
+| `RUNTIME_TARGET` | `railway-frontend` | `railway-backend` | `railway-ml` |
+| `PORT` | `8080` | `5000` | `8080` |
+| Healthcheck | `/health` | `/api/health` | `/health` |
+| Public networking | frontend domain only, target 8080 | none | none |
+| Persistent volume | none | none | `/data` only |
+| Initial CPU allowance (unmeasured) | 0.25 vCPU | 0.5 vCPU | 1 vCPU |
+| Initial RAM allowance (unmeasured) | 128 MiB | 384 MiB | 1 GiB, higher if daily LSTM requires Torch |
 
-1. After approval, create an empty Railway project and a service named `investing-hub`. Grant the Railway GitHub app access to `GorkemErtas/Investing-Hub`. Connect the approved branch (`main` after merge). Pause automatic deployments until the volume and settings are ready; connecting a source can start a build immediately.
-2. Keep the source root at the **repository root**. Railway detects the root `Dockerfile`. Do not select a workspace subdirectory, the individual frontend/backend Dockerfiles or Railpack. Leave build/start/pre-deploy overrides empty: Docker's entrypoint and CMD supervise both processes.
-3. Attach a volume named `investing-hub-data` at **`/data`**, in the service's region. The example IaC uses `europe-west4`; check Binance availability and terms in the chosen region. The image refuses an ephemeral `/data` directory. Volumes are mounted only at runtime, not during builds or pre-deploy commands. [Volume setup](https://docs.railway.com/volumes).
-4. Configure these settings:
+Use one replica per service, one region (`europe-west4` in IaC), no app sleeping,
+no Railway cron, restart on failure with ten retries, healthcheck timeout 120s,
+and 20s deployment draining. ML additionally requires mount `/data` and zero
+deployment overlap. Volume deployments have downtime; rolling out frontend or
+backend does not restart ML. Health is process/scheduler liveness, independent
+of model availability. Railway deployment healthchecks are not continuous
+monitoring. [Healthchecks](https://docs.railway.com/deployments/healthchecks),
+[volume constraints](https://docs.railway.com/volumes/reference).
 
-| Setting                              | Value                              |
-| ------------------------------------ | ---------------------------------- |
-| Builder / Dockerfile                 | Docker / root `Dockerfile`         |
-| Replicas / regions                   | exactly one replica in one region  |
-| Healthcheck                          | `/api/health`, timeout 120 seconds |
-| Restart                              | On Failure, maximum 10 retries     |
-| Deployment draining / shutdown grace | 20 seconds                         |
-| Serverless / App Sleeping            | disabled                           |
-| Railway cron schedule                | unset                              |
-| Volume mount                         | `/data`                            |
-| Start / pre-deploy command override  | empty                              |
+Use [the grouped environment example](../deploy/railway/.env.example), setting
+each group on its own service:
 
-The Docker healthcheck also calls `/api/health` on the runtime port. Health deliberately remains successful without predictions/accounts, preserving guest/demo mode. Monitor prediction freshness separately. Railway's healthcheck gates deployment and does not continuously probe live services. Child process crashes make the supervisor exit nonzero for the restart policy. [Healthcheck behavior](https://docs.railway.com/deployments/healthchecks).
+- Frontend: `BACKEND_HOST=${{backend.RAILWAY_PRIVATE_DOMAIN}}`, `BACKEND_PORT=${{backend.PORT}}`.
+- Backend: `FORECAST_PROVIDER=http`, `ML_INTERNAL_URL=http://ml.railway.internal:8080`, `ML_TIMEOUT_MS=1500`, `BIND_HOST=::`, `TRUST_EDGE_PROXY=true`, `TRUST_RAILWAY_PROXY=false`, and exact frontend HTTPS origin(s) in `CORS_ORIGINS`. Leave `WEB_DIST_PATH` unset. No `/data` paths are configured or accessed in HTTP mode.
+- ML: generate a random **64-character hex token** privately as `ML_INTERNAL_TOKEN`; reference it on backend as `${{ml.ML_INTERNAL_TOKEN}}`. Tokens must contain 32?256 base64url/hex characters. Never give this token to frontend or Vite. Rotation requires updating both services together.
+- Initially set `ML_DAILY_ENABLED=false`, `ML_MINUTE_ENABLED=false`. After verification, enable both. Minute jobs always preserve price and independent direction/volatility outputs. They use `/data/ml/local/prices.json` and `objectives.json`; daily uses `/data/ml/lifecycle.sqlite3`.
+- `ML_INSTALL_TORCH=false` is a **build ARG**, not a runtime capability switch. Use `true` and rebuild only if the transferred bundle's `requiresTorch` is true for a selected daily LSTM. Minute LSTM/tree/linear inference already uses NumPy. No boosting training frameworks or research dependencies are installed.
+- Optional existing account, email and Firebase configuration stays on backend. No account database or other infrastructure is created; guest market and browser portfolio behavior requires none.
 
-### Optional Infrastructure as Code
+Nginx forwards Railway's overwritten `X-Real-IP`; Express uses that header only
+under its explicit edge setting and ignores arbitrary forwarding chains. This
+assumes Railway's HTTPS edge is the frontend's only untrusted ingress: do not
+add a TCP proxy. Private networking is the frontend/backend trust boundary;
+ML additionally requires the bearer token. [Edge headers](https://docs.railway.com/networking/public-networking/specs-and-limits).
 
-[`.railway/railway.ts`](../.railway/railway.ts) describes the service and volume using the current `railway/iac` SDK. It avoids the deprecated `railway.json`/`railway.toml` format, whose documented legacy support ends December 1, 2026. [Current IaC reference](https://docs.railway.com/infrastructure-as-code/reference), [Config as Code deprecation](https://docs.railway.com/config-as-code/reference).
+[`.railway/railway.ts`](../.railway/railway.ts) describes the three services and
+one ML volume. Install its isolated dependencies with `npm ci --prefix .railway
+--ignore-scripts`, then `npm --prefix .railway run typecheck`. The IaC preserves
+listed optional backend credentials and ML enable/build settings. Before a future
+apply, run `railway config plan`, review every resource and variable, and add
+`preserve()` declarations for any additional operator variables. The pinned SDK
+must be used; a local typecheck does not prove a cloud plan will apply. Check
+source branch and existing resource names, preserve any old volume, and provision
+this as a new environment rather than replacing an existing service/disk. Public
+domains and secrets remain explicit operator settings. No plan was applied.
+[Railway IaC](https://docs.railway.com/infrastructure-as-code/reference).
 
-Run `npm ci --prefix .railway --ignore-scripts` and `npm --prefix .railway run typecheck`. With a current Railway CLI, authenticate/link the intended project and environment. Set the service's `CORS_ORIGINS` first; IaC preserves it. Run `railway config plan` from the repository root and inspect the proposed resources. Applying a plan can provision/deploy and requires explicit approval. Match existing names to avoid replacing a volume. Dashboard setup does not require applying IaC; the isolated SDK is excluded from the application image.
+## Publication boundary and failure behavior
 
-## Environment and HTTPS
+`backend/src/predictions/provider.ts` chooses filesystem or HTTP readers. The
+filesystem default preserves local/EC2 behavior. Both transports feed the same
+shared Zod contracts and existing reader freshness checks. HTTP requests are
+coalesced per publication, have a 1.5s total header/body deadline (configurable
+100?5000ms), a 2 MiB response limit, no redirects, and a one-second failure
+backoff. Successful data is not reused after an ML failure. Missing/invalid,
+expired and unsupported monthly forecasts keep the existing HTTP-200 unavailable
+contracts with null numeric values. Market, health, capabilities and portfolio
+routes do not depend on ML readiness.
 
-For optional web accounts, Brevo HTTPS/SMTP variables, session behavior and live acceptance checks are in [Web accounts](WEB_ACCOUNTS.md). Guest Demo requires none of those private services.
+ML exposes only `/health` and three authenticated GET endpoints:
+`/internal/publications/daily`, `/prices` and `/objectives` under that prefix.
+These return the original checksum envelope, never artifacts or a database.
+The server bounds concurrency to four request threads and socket operations to
+three seconds; no inference, fitting or market requests occur in an HTTP handler.
 
-The [production audit](PRODUCTION_AUDIT.md) records hardening evidence and remaining
-work. `/api/health` is process liveness; use `/api/capabilities` for account readiness
-and all eight prediction responses for publication/source-day freshness. A configured
-email provider is not proof of delivery. Do not fail Guest Demo health simply because
-Mongo, email or predictions are unavailable.
+Before serving a changed publication it verifies the envelope and EC2 bundle,
+SQLite selected model identities, and all frozen registry/artifact checksums.
+Daily verification reuses `verify_predictions` with a read-only SQLite transaction
+and the publication generation time, including its database stamp and regenerated
+expected contents. Minute publications require complete unique symbol/horizon
+coverage and active outputs must match the local registry's selected model,
+algorithm and evaluation identity; chronology and numeric consistency are checked.
+The registry retains its existing prospective confirmation gates. Missing,
+corrupt or concurrently replaced state fails closed. A bounded three-entry cache
+is keyed by database, manifest, publication, registry and artifact file signatures;
+checks rerun after a change. Backend validates schemas/checksums again and applies
+expiry on **every read**, including cached model-validation results.
 
-After an approved release, inspect existing `daily_finished`, `backup_finished`,
-`backup_failed` and `scheduler_state_invalid` events alongside `daily-status`.
-Invalid scheduler state now recovers to catch-up rather than accepting a nonfinite
-retry timestamp. Valid daily success/retry records retain the existing schedule.
-Prediction reads cache one validated publication; file/registry changes and UTC
-expiry still invalidate availability on subsequent requests. No extra cache service
-or production setting is required.
+Existing publishers retain SQLite writer reservations, checksum envelopes, fsync
+and atomic same-directory replacement. There is no filesystem shared across
+services and no attempt to make a SQLite stamp portable across transfer.
 
-Mongo still uses at most five application pool connections. Pool waits are bounded
-to three seconds and inactive sockets to five seconds, in addition to existing
-selection/query limits. These do not guarantee an end-to-end deadline or prove a
-timed-out write did not complete: reload authoritative account data before retrying.
-Retain the current single replica, volume, secrets and model registry.
+ML reuses the EC2 serial scheduler: daily at **00:15 UTC / 03:15 Istanbul**, catch-up
+with persisted hourly retry, minute alignment/backoff, 25-minute daily and
+90-second minute job limits, and existing OS-released locks. Price and objective
+engines reuse fetched candle tails. Daily has priority: minute forecasts can
+become unavailable while daily inference runs. This bounds peak RAM; observe that
+interval before choosing resource limits. Successful Railway daily runs retain
+seven verified SQLite backups. The API remains available during that interval.
+SIGTERM stops new work, terminates then kills/reaps an overdue inference child,
+and drains HTTP. Nginx and Node drain within their configured bounds. Tini reaps
+ML children and the entrypoint drops to UID/GID 10001 after volume ownership setup.
 
-Set variables in Railway using [the secret-free example](../deploy/railway/.env.example). `.env` files are neither loaded automatically nor copied into the image.
+## Resource and operating cost implications
 
-- `PORT`: defaults to 8080 in Docker; a Railway override is supported. Match the domain target port.
-- `CORS_ORIGINS`: exact HTTPS public origins, comma-separated, without trailing slash/path. Include both generated and custom domains when needed. The frontend uses relative `/api`, so no API URL or private value is baked into Vite.
-- `TRUST_RAILWAY_PROXY=true`: use Railway's overwritten `X-Real-IP` for client rate limits. Generic Express `trust proxy` remains disabled; client-supplied `X-Forwarded-For` chains are ignored. Enable only when Railway's HTTP edge is the sole untrusted ingress: no TCP proxy or untrusted private callers. Leave false for direct/local access. [Edge header contract](https://docs.railway.com/networking/public-networking/specs-and-limits).
-- `WEB_DIST_PATH=/app/webapp/dist`, `ML_DATABASE_PATH=/data/ml/lifecycle.sqlite3`, `PREDICTIONS_EXPORT_PATH=/data/ml/predictions.json`: image defaults. The supervisor rejects mismatched data paths.
-- `ML_DAILY_ENABLED=false` during import/maintenance; `true` for normal operation.
-- `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=20`: also configure the service draining setting. Node drains within 10 seconds; the supervisor allows 12 seconds for its children.
-- Leave Mongo/JWT/SMTP/Firebase secrets unset for guest/demo mode. Existing optional account integrations retain `backend/.env.example` configuration; no account database is provisioned. Keep future secrets in Railway Variables/private credential storage, never Git or `VITE_*`.
+The frontend contains only Nginx/static assets; backend reuses `ec2-api` without
+Python or the web build. ML reuses `ec2-ml` and its inference-only dependency set,
+plus Python's standard HTTP server, Tini and gosu. No new application dependency,
+PostgreSQL, Redis, RabbitMQ or queue is added. Numerical threads are capped at one,
+and finite workers release their memory between jobs. Three services add idle
+process overhead versus the old combined service but permit independent releases.
+The ML HTTP process retains Python/NumPy/pandas imports after first verification;
+measure **combined API + worker RSS**, not just the scheduler. Image sizes, Linux
+RSS, CPU load and real inference latency are not measured on this workstation.
 
-The entrypoint briefly initializes `/data/ml` ownership as root, then runs the supervisor, API and ML worker as UID/GID **10001**. Tini reaps children. Keep the default entrypoint/run UID so this ownership step can run; do not override it to an unrelated user.
+The IaC volume size of 1024 MiB is a placeholder. Size it from the verified
+snapshot and selected files **before import**, allowing initial staging + installed
+copy, seven full SQLite backups, journals and growth. A rough storage floor after
+removing staging is selected artifacts + eight DB copies + headroom. Keep completed
+backups off the volume and enable Railway volume backups; same-volume backups do
+not protect against volume loss. Monitor usage/spending, OOM/restarts, disk growth,
+provider failures, job duration and all-symbol forecast freshness. No monthly
+price or production sizing is asserted without measurements.
 
-In Settings → Networking, generate a Railway domain targeting the actual `PORT`, add its HTTPS origin to CORS and redeploy. For a custom domain, add it, install Railway's supplied DNS records, wait for the managed TLS certificate and add its HTTPS origin. Verify HTTPS and browser requests on both origins. No certificate server or Nginx/Caddy hop is needed in this architecture. [Domain setup](https://docs.railway.com/networking/domains/working-with-domains).
+## Safe EC2 artifact migration
 
-## Import the existing selected models without retraining
+This is a future operator procedure; no EC2, Railway, DNS or production data was
+changed while preparing it. Keep EC2 serving throughout validation. Do not run
+training, selection or `local-prepare` during migration.
 
-Preserve the original local database. Export a consistent SQLite backup into a **new** private destination using the existing CLI; do not copy an open live database:
-
-```powershell
-.\.venv\Scripts\python.exe ml/pipeline.py backup --output C:\private\railway-seed.sqlite3
-```
-
-1. Start the service on its empty volume with `ML_DAILY_ENABLED=false`. The guest demo works and predictions report unavailable. Nothing creates a substitute empty database or trains models.
-2. With a recent authenticated Railway CLI linked to the intended environment, upload the backup to a new staging filename. Volume CLI paths start at the volume root: `/ml/...` maps to container `/data/ml/...`.
+1. On EC2, use the existing application image/tooling to create a **new private**
+   export outside the served data directory. The packer uses SQLite's read-only
+   online backup API under the existing job lock, not `cp` of a live SQLite file:
 
    ```sh
-   railway volume files --volume investing-hub-data upload /private/railway-seed.sqlite3 /ml/lifecycle.seed.sqlite3
-   railway volume files --volume investing-hub-data list /ml
+   python deploy/ec2/artifacts.py pack --db /data/ml/lifecycle.sqlite3 --local /data/ml/local --output /private/railway-export-UNIQUE
    ```
 
-   Substitute the actual local backup path; do not pass `--overwrite`. [Volume CLI commands](https://docs.railway.com/cli/volume).
+   The source paths are explicit; the command refuses an existing output directory.
+   If EC2's image predates the new CLI options, invoke the same `pack(destination,
+   database, local)` Python function in that trusted image instead. A concurrent
+   daily job holding the lock requires retry later, never bypassing the lock.
+   Packaging preserves selected daily weights/history in SQLite and only the
+   selected minute artifacts, registry and MAE-first selection manifest. No fits
+   or reselections occur. Record the archive SHA-256, `dailyModels`, artifact
+   hashes, selection policy and `requiresTorch` in private migration records.
 
-3. Use `railway ssh --service investing-hub` to inspect the staging file with a read-only SQLite connection. Confirm `PRAGMA integrity_check` is `ok`, `PRAGMA user_version` is 1 and all eight symbols have an active model. Compare its SHA-256 with the local backup before installation. Model artifacts/checksums are subsequently inspected by `pipeline.py status` and daily verification.
-4. **First import only:** confirm `/ml/lifecycle.sqlite3` does not exist, then rename the staging file. Existing data requires the restore procedure below.
+2. Transfer the archive securely to private operator storage; compare SHA-256.
+   Inspect its file list and extract it locally into a **new staging directory**.
+   Do not extract unreviewed tar paths directly into a mounted volume. Run
+   `python deploy/ec2/artifacts.py verify --directory PRIVATE/data/ml --transferred`
+   with the matching dependencies. Set `ML_INSTALL_TORCH` from the manifest.
+
+3. Prepare an isolated Railway environment with both workers disabled and enough
+   volume space. Upload the verified extracted directory tree via the current
+   Railway volume-file CLI into `/incoming/UNIQUE/data/ml` on the ML volume, keeping
+   paths relative to the volume root (`/ml` corresponds to container `/data/ml`).
+   Use `railway volume files --help` for the installed CLI's recursive upload
+   syntax; do not use `--overwrite`. Compare destination checksums and run the
+   same verifier. Upload/install are runtime volume operations, never a Docker
+   build or pre-deploy command. [Volume CLI](https://docs.railway.com/cli/volume).
+
+4. On the **first ML start**, use this temporary start command with workers disabled:
 
    ```sh
-   railway volume files --volume investing-hub-data rename /ml/lifecycle.seed.sqlite3 /ml/lifecycle.sqlite3
+   python deploy/railway/import_bundle.py --source /data/incoming/UNIQUE/data/ml --target /data/ml --start
    ```
 
-5. Restart/redeploy with the worker still disabled to repair imported file ownership. Through SSH, run `python ml/pipeline.py status --db /data/ml/lifecycle.sqlite3` and confirm the existing selections.
-6. Set `ML_DAILY_ENABLED=true` and redeploy. With no scheduler success record, it immediately catches up using **daily**, never train/select. Inspect logs and all eight API responses before production traffic.
+   Keep the default image entrypoint so it initializes ownership. Installation
+   requires an empty target (apart from the scheduler lock), rechecks every file
+   and selected identity, and refuses overwrite or an active scheduler. If ML was
+   already started for upload, its runtime heartbeat/state makes the directory
+   nonempty: stop that Railway deployment, archive the entire old directory on
+   the same volume using operator maintenance tooling, and restart import against
+   an empty target. Never delete/replace a live lock or overwrite a populated data
+   directory. No existing EC2 state is changed. The source staging copy is retained.
+   Partial-import failure requires preserving/inspecting the partial target and
+   a fresh empty target; the installer does not overwrite it on retry.
 
-Do not upload an old `predictions.json`: SQLite backup/transfer changes its filesystem stamp. Publish on the destination disk. All selected weights/history are in SQLite. If no selected database exists, keep guest mode and explicitly prepare models outside the service following the ML guide.
+5. Remove the temporary start override and restart normally, still disabled.
+   Re-run bundle verification, SQLite `PRAGMA integrity_check`, and compare every
+   selected model ID and hash with the source record. Do **not** copy old forecast
+   JSON or scheduler state: database size/mtime stamps are destination-specific.
+   The importer intentionally excludes old publications and runtime state.
 
-## Daily consistency and restarts
+6. Enable both worker flags and restart ML. Existing inference regenerates daily,
+   price, direction and volatility publications without training. Compare all
+   eight daily results and all 32 symbol/horizon price/objective pairs with their
+   registry status and model versions. Experimental availability is not future
+   validation; monthly and unconfirmed objectives stay unavailable as before.
+   Verify browser same-origin requests, markets and guest portfolio with ML
+   stopped, independent restarts, volume persistence, TLS and real provider access.
 
-The schedule matches the existing **00:15 UTC / 03:15 Europe/Istanbul** daily run. `/data/ml/scheduler.json` persists successful schedule dates and retry boundaries. Startup catches up a missed slot; failed/interrupted work retries at most hourly, including across redeploys. Missing seed data logs `ml_database_missing` without creating a database. Each daily child has a 25-minute deadline. Existing bounded network retries and the shared `<database>.job.lock` remain in force.
+7. Keep EC2, source exports and the old serving configuration as rollback until a
+   separately approved cutover. Take off-volume and Railway volume backups. Only
+   after that review remove verified temporary staging to recover space. A code
+   rollback never restores SQLite or registry state. Existing populated Railway
+   volumes require the documented backup/restore process, not first-import mode.
 
-The existing daily command performs sync → freshness/integrity validation → reconciliation → predict → publication verification, requiring all eight symbols. Repeated runs are idempotent; they do not retrain/reselect. SQLite retains rollback journaling and FULL synchronization. Do not enable WAL or use a network-mounted database.
-
-The publisher holds a SQLite writer reservation through checksum-envelope creation, file fsync, atomic replacement of `predictions.json` in the same directory, and directory fsync. The API validates checksum/schema, all-eight coverage, SQLite size/nanosecond timestamp before and after reading, source day and expiry. No files cross service boundaries.
-
-During database updates and failed/incomplete runs, the API may return unavailable until a complete new publication exists. Previous bytes are preserved on incomplete generation, but database changes can invalidate them. There is an expected unavailable interval after UTC midnight until the scheduled run completes. Stale or mismatched numeric forecasts are never served.
-
-SIGTERM stops scheduling and signals both Node and Python. After a bounded wait, remaining children are killed. SQLite rollback recovery and OS-released locks permit retry after interruption. Process failure exits the supervisor nonzero. Exhausted Railway restart retries require operator action. An image rollback does not roll back data.
-
-For maintenance, disable the worker, redeploy and wait for it to exit before manual writes. Manual CLI writers use the same job lock; never delete a lock file to bypass ownership. After restoring/replacing a database, archive its old scheduler state so startup catches up against the replacement file. Do not edit database stamps/metadata to make invalid data appear current.
-
-## Backups and restore
-
-After a successful daily run, the supervisor uses SQLite's read-only online backup API into a unique temporary file, checks `PRAGMA integrity_check`, fsyncs and atomically promotes it under `/data/ml/backups`. It retains the seven newest verified backups and prunes only after a new backup succeeds. Source file stamps remain unchanged. `backup_failed` leaves existing backups intact and needs operator investigation; it does not take the guest app offline.
-
-Same-volume backups do not protect against volume loss. Enable Railway's daily volume backup schedule in the service Backups tab, and periodically download a **completed backup** to private storage you control. Never download/copy the live database during writes. For example, list `/ml/backups` and use `railway volume files --volume investing-hub-data download /ml/backups/NAME.sqlite3 /private/NAME.sqlite3`. Never commit backups. [Railway backups and restore](https://docs.railway.com/volumes/backups).
-
-Restore on an isolated environment/volume first. In the target service disable the worker, redeploy and wait for shutdown. Preserve the current database, publication, scheduler state and any journals. Upload/verify the chosen backup under a new staging name. Archive the old database under a distinct recovery name before installing the replacement; do not overwrite a running file. Archive the old publication and `scheduler.json`, restart with the worker disabled to repair ownership, inspect the database, then enable catch-up and verify all eight forecasts. Old filesystem stamps and old successful schedule dates do not describe a restored database.
-
-## Verification and monitoring
-
-```sh
-curl --fail https://YOUR-DOMAIN/api/health
-curl --fail https://YOUR-DOMAIN/api/capabilities
-curl --fail https://YOUR-DOMAIN/api/predictions/BTCUSDT
-```
-
-Check every symbol from `shared/contracts.ts`: BTCUSDT, ETHUSDT, SOLUSDT, BNBUSDT, XRPUSDT, ADAUSDT, DOGEUSDT and LINKUSDT. HTTP 200 alone is insufficient: require `status: experimental`, positive `predictedValue`, current source day, future target and the expected existing model version. Before seeding/after expiry, unavailable with null prices is correct.
-
-Verify `/`, `/predictions`, `/portfolio`, assets, refresh on SPA routes, guest portfolio persistence, CORS rejection and TLS. Missing API routes/assets must return 404. Restart/redeploy once and check data/selections/publication persist. Confirm each worker and Node run as UID 10001.
-
-Railway logs show supervisor/daily/backup start, finish, failure and shutdown records. Through SSH, `python ml/pipeline.py daily-status --db /data/ml/lifecycle.sqlite3` reads detailed bounded logs (60 runs / 30 days). Watch stale predictions, provider restrictions, failed backups, timeouts, OOM restarts and volume growth independently of HTTP health. API unexpected-error logs contain a code/method, not credentials/request bodies or exception strings.
-
-```sh
-npm test
-npm run typecheck
-npm run lint
-npm run build
-npm ci --prefix .railway --ignore-scripts
-npm --prefix .railway run typecheck
-python -m unittest discover -s ml -p 'test_*.py'
-docker compose config --quiet
-docker compose build
-docker build -t investing-hub-railway:test .
-python deploy/railway/smoke.py
-```
-
-The Linux CI container smoke test uses a disposable volume and explicitly synthetic publication fixture. It checks custom PORT, health, routing, guest mode, all-eight API publications, invalidation, backup, restart/redeployment persistence and shutdown without live provider requests or training. Live provider availability, destination TLS and a production daily execution still require deployment verification.
+No deployment, public domain, DNS change, EC2 shutdown or traffic cutover is part
+of this preparation. See [verification evidence](RAILWAY_SERVICES_VERIFICATION.md)
+for the checks completed here and the remaining acceptance gates.

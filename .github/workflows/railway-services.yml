@@ -1,0 +1,41 @@
+name: Railway service split (no deployment)
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - name: Build independent services from the existing stages
+        run: |
+          docker build --build-arg RUNTIME_TARGET=railway-frontend -t investing-hub-frontend:test .
+          docker build --build-arg RUNTIME_TARGET=railway-backend -t investing-hub-backend:test .
+          docker build --build-arg RUNTIME_TARGET=railway-ml -t investing-hub-ml:test .
+      - run: python deploy/railway/smoke_services.py
+      - name: Record image sizes (not a runtime memory measurement)
+        run: docker image inspect investing-hub-frontend:test investing-hub-backend:test investing-hub-ml:test --format '{{.RepoTags}} {{.Size}}'
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '24', cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
+      - run: npm ci --prefix .railway --ignore-scripts
+      - run: npm --prefix .railway run typecheck
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: python -m pip install -r ml/requirements-inference.txt
+      - run: python -m unittest discover -s ml -p 'test_railway_services.py'
+      - run: python -m unittest discover -s ml -p 'test_ec2_deployment.py'

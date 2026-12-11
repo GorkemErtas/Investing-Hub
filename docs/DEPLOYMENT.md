@@ -5,8 +5,9 @@ For an operator-run public web demo on EC2 with pretrained ML, use
 the existing local workflow below is unchanged.
 
 The supported workflow is now [local Windows execution](LOCAL_WINDOWS.md), without
-Railway or Docker. The former [Railway guide](RAILWAY.md) is retained as legacy
-reference. Compose below remains an optional isolated guest-demo/test configuration.
+Railway or Docker. The optional [Railway guide](RAILWAY.md) now describes three independent
+services, private HTTP forecast access and an ML-only volume. No deployment is
+performed by preparing or building that configuration. Compose below remains an optional isolated guest-demo/test configuration.
 
 Root Node 24/26, npm and Python 3.13 are supported. Use `.\dev.ps1 -Install` for the
 full local stack or `.\dev.ps1 -NoML` for web/API only. API and web can also be
