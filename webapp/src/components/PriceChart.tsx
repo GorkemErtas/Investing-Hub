@@ -28,7 +28,9 @@ function chartTimeDate(time: Time) {
   return new Date(
     typeof time === 'number'
       ? time * 1000
-      : Date.UTC(time.year, time.month - 1, time.day),
+      : typeof time === 'string'
+        ? Date.parse(`${time}T00:00:00Z`)
+        : Date.UTC(time.year, time.month - 1, time.day),
   );
 }
 
