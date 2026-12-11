@@ -6,7 +6,7 @@ import { symbolSchema } from '@investing-hub/shared/contracts';
 import { assets, type Symbol } from '@investing-hub/shared/contracts';
 import { usePrediction } from '../lib/api';
 import { Coin, ErrorState, Skeleton } from '../components/ui';
-import { money, utc, date } from '../lib/format';
+import { money, turkeyTime, date } from '../lib/format';
 
 const reasons: Record<string, string> = {
   no_prediction_publication: 'pricePredictions.noLocalForecastHasBeenPublishedYet',
@@ -62,7 +62,7 @@ function PredictionCard({ symbol }: { symbol: Symbol }) {
           </p>
           <span className="pill">{i18n.t('common:prediction.experimental')}</span>
           <p className="prediction-time muted">
-            {i18n.t('pricePredictions.generated')} {utc(prediction.predictionTimestamp)}
+            {i18n.t('pricePredictions.generated')} {turkeyTime(prediction.predictionTimestamp)}
           </p>
         </>
       ) : (
