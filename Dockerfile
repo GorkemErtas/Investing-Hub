@@ -112,7 +112,8 @@ FROM ec2-ml AS railway-ml
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends tini gosu \
     && rm -rf /var/lib/apt/lists/*
-COPY deploy/railway/ml_service.py deploy/railway/publications.py deploy/railway/import_bundle.py ./deploy/railway/
+COPY deploy/railway/ml_service.py deploy/railway/publications.py deploy/railway/import_bundle.py \
+    deploy/railway/data_dir.py ./deploy/railway/
 COPY deploy/railway/entrypoint.sh ./deploy/railway/entrypoint.sh
 RUN chmod 755 deploy/railway/entrypoint.sh
 ENV PORT=8080 ML_DAILY_ENABLED=false ML_MINUTE_ENABLED=false

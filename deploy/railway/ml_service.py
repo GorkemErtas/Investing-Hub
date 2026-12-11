@@ -14,6 +14,7 @@ sys.path[:0] = [str(ROOT), str(ROOT/'ml')]
 from deploy.ec2.runtime import supervise, healthy
 from deploy.railway.runtime import log
 from deploy.railway.publications import Publications, NAMES
+from deploy.railway.data_dir import DEFAULT_DATA_DIR, validated_data_dir
 
 
 def handler(publications, token, ready=lambda: True):
@@ -86,7 +87,7 @@ def main():
     token = os.environ.get('ML_INTERNAL_TOKEN', '')
     if not re.fullmatch(r'[A-Za-z0-9_-]{32,256}', token):
         raise ValueError('strong_ML_INTERNAL_TOKEN_required')
-    data = Path('/data/ml')
+    data = validated_data_dir(os.environ.get('ML_DATA_DIR', DEFAULT_DATA_DIR))
     stop = threading.Event()
     failed = threading.Event()
     for signum in (signal.SIGINT, signal.SIGTERM):
