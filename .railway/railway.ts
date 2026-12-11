@@ -44,6 +44,7 @@ export default defineRailway(() => {
       ML_INSTALL_TORCH: { value: "false", preserveExisting: true },
       PORT: "8080",
       ML_INTERNAL_TOKEN: preserve(),
+      ML_DATA_DIR: { value: "/data/ml", preserveExisting: true },
       // Import and verify existing artifacts before explicitly enabling either job.
       ML_DAILY_ENABLED: { value: "false", preserveExisting: true },
       ML_MINUTE_ENABLED: { value: "false", preserveExisting: true },

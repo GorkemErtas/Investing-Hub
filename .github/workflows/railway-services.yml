@@ -33,6 +33,7 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - run: npm run lint
+      - run: sh -n deploy/railway/entrypoint.sh
       - run: npm run build
       - run: npm ci --prefix .railway --ignore-scripts
       - run: npm --prefix .railway run typecheck
@@ -40,4 +41,5 @@ jobs:
         with: { python-version: '3.13' }
       - run: python -m pip install -r ml/requirements-inference.txt
       - run: python -m unittest discover -s ml -p 'test_railway_services.py'
+      - run: python -m unittest discover -s ml -p 'test_railway_data_dir.py'
       - run: python -m unittest discover -s ml -p 'test_ec2_deployment.py'

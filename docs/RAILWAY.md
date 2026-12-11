@@ -62,7 +62,8 @@ each group on its own service:
 - Frontend: `BACKEND_HOST=${{backend.RAILWAY_PRIVATE_DOMAIN}}`, `BACKEND_PORT=${{backend.PORT}}`.
 - Backend: `FORECAST_PROVIDER=http`, `ML_INTERNAL_URL=http://ml.railway.internal:8080`, `ML_TIMEOUT_MS=1500`, `BIND_HOST=::`, `TRUST_EDGE_PROXY=true`, `TRUST_RAILWAY_PROXY=false`, and exact frontend HTTPS origin(s) in `CORS_ORIGINS`. Leave `WEB_DIST_PATH` unset. No `/data` paths are configured or accessed in HTTP mode.
 - ML: generate a random **64-character hex token** privately as `ML_INTERNAL_TOKEN`; reference it on backend as `${{ml.ML_INTERNAL_TOKEN}}`. Tokens must contain 32-256 base64url/hex characters. Never give this token to frontend or Vite. Rotation requires updating both services together.
-- Initially set `ML_DAILY_ENABLED=false`, `ML_MINUTE_ENABLED=false`. After verification, enable both. Minute jobs always preserve price and independent direction/volatility outputs. They use `/data/ml/local/prices.json` and `objectives.json`; daily uses `/data/ml/lifecycle.sqlite3`.
+- ML: `ML_DATA_DIR` defaults to `/data/ml`. The scheduler, heartbeat health check and publication API use that same directory. IaC preserves an existing operator value. See the directory selection procedure below before changing it.
+- Keep `ML_DAILY_ENABLED=false`, `ML_MINUTE_ENABLED=false` during directory selection and review. This setting never enables either job. Minute jobs use `local/prices.json` and `local/objectives.json` below `ML_DATA_DIR`; daily uses `lifecycle.sqlite3` there. Enabling inference is a separate operator decision after acceptance.
 - `ML_INSTALL_TORCH=false` is a **build ARG**, not a runtime capability switch. Use `true` and rebuild only if the transferred bundle's `requiresTorch` is true for a selected daily LSTM. Minute LSTM/tree/linear inference already uses NumPy. No boosting training frameworks or research dependencies are installed.
 - Optional existing account, email and Firebase configuration stays on backend. No account database or other infrastructure is created; guest market and browser portfolio behavior requires none.
 
@@ -83,6 +84,49 @@ source branch and existing resource names, preserve any old volume, and provisio
 this as a new environment rather than replacing an existing service/disk. Public
 domains and secrets remain explicit operator settings. No plan was applied.
 [Railway IaC](https://docs.railway.com/infrastructure-as-code/reference).
+
+## Select an already imported ML directory
+
+`ML_DATA_DIR` applies to the three-service Railway ML image only. Its default
+`/data/ml` preserves existing startup; local Windows and EC2 paths are unchanged.
+Use an absolute, canonical descendant of `/data`, with ASCII letters/digits at
+the start of each component and letters/digits, `_`, `-`, `.` thereafter. The
+volume root, relative/outside paths, traversal, empty components and trailing
+slashes are rejected. Existing path components and the selected tree must be real
+directories/regular files: symlinks, hard-linked files and special files are
+rejected. Startup never follows links or silently normalizes an unsafe path.
+
+For the reported volume layout, legacy runtime data remains at `/data/ml` and
+the separately imported bundle at `/data/ml-imported` has already passed the
+operator's `artifacts.py verify --transferred` check with 76 files. No further
+import, copy, merge, rename, deletion or symlink is needed. **After review**, the
+intended ML-service variables are:
+
+```dotenv
+ML_DATA_DIR=/data/ml-imported
+ML_DAILY_ENABLED=false
+ML_MINUTE_ENABLED=false
+```
+
+Use the normal ML image start command, not the first-import command below. This
+PR does not apply those variables, deploy, inspect or modify either production
+directory. The reported bundle verification is not a live startup test of this
+change.
+
+On a future approved startup, the entrypoint retains the persistent `/data`
+mount check, initializes only the selected directory, assigns its tree to
+UID/GID 10001 when running as root, sets the selected directory mode to `0750`,
+then drops privileges as before. New parent directories receive the same owner;
+existing parent/sibling trees are not recursively changed. Existing artifact
+bytes and modification times are retained. Ownership/permission metadata and
+normal scheduler lock/heartbeat state in the selected directory can change at
+runtime; this is not an immutable archive mode. With the custom setting,
+`/data/ml` is not initialized or used by the ML service. No fallback, data
+migration or worker activation occurs if the selected directory is invalid.
+
+This directory selection procedure supersedes the following first-import steps
+when a separate verified bundle already exists. The first-import examples use
+the backward-compatible default directory and apply only to a new empty target.
 
 ## Publication boundary and failure behavior
 
