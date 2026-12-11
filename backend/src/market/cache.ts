@@ -20,6 +20,7 @@ export class SharedCache {
   async get<T>(
     key: string,
     load: () => Promise<T>,
+    ttl = this.ttl,
   ): Promise<{ data: T; stale: boolean; fetchedAt: string }> {
     const entry = this.entries.get(key) as Entry<T> | undefined;
     const result = (e: Entry<T>, stale: boolean) => ({
@@ -27,8 +28,7 @@ export class SharedCache {
       stale,
       fetchedAt: new Date(e.stored).toISOString(),
     });
-    if (entry && this.now() - entry.stored < this.ttl)
-      return result(entry, false);
+    if (entry && this.now() - entry.stored < ttl) return result(entry, false);
     // Suppress repeated failed refreshes, including during a cold provider outage.
     if ((this.failures.get(key) ?? 0) > this.now()) {
       if (entry && this.now() - entry.stored < this.maxAge)

@@ -29,8 +29,10 @@ export function createMarketService(
       return { data: r.data, meta: meta(r.fetchedAt, sourceTime, r.stale) };
     },
     async candles(symbol: Symbol, interval: Interval) {
-      const r = await cache.get(`candles:${symbol}:${interval}`, () =>
-        provider.candles(symbol, interval),
+      const r = await cache.get(
+        `candles:${symbol}:${interval}`,
+        () => provider.candles(symbol, interval),
+        interval === "1m" ? 10000 : undefined,
       );
       const last = r.data.at(-1)!;
       // Completion is time dependent; recompute it on cache hits as well.

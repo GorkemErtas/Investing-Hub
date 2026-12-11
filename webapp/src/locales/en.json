@@ -173,6 +173,7 @@
     "usdt": "/ USDT",
     "spotMarket": "spot market",
     "candleInterval": "Candle interval",
+    "oneMinuteInterval": "1-minute candles",
     "candlestickChart": "Candlestick chart",
     "areaChart": "Area chart",
     "hide": "Hide",
