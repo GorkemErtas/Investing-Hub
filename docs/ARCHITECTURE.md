@@ -32,6 +32,25 @@ flowchart LR
 
 ## Boundaries
 
+The optional Railway deployment separates the existing application at its
+publication boundary. Local Windows and EC2 retain filesystem reads by default.
+
+```mermaid
+flowchart LR
+  Browser -->|HTTPS, same origin| Web[Nginx + React/Vite]
+  Web -->|private /api| API[Express / TypeScript]
+  API --> Provider[Forecast provider]
+  Provider -->|authenticated private HTTP| ML[Python publication API + serial workers]
+  ML --> Volume[(ML-only /data: SQLite, selected artifacts, publications)]
+  Provider -. local / EC2 filesystem .-> Files[Existing local publications]
+  API --> Market[Existing market providers]
+```
+
+Only the frontend is public. The ML API validates the local database, selected
+models and registry artifacts before serving checksum envelopes. The backend
+preserves schemas and freshness checks; markets and portfolios do not require ML
+readiness. See [settings and migration](RAILWAY.md) and [verification](RAILWAY_SERVICES_VERIFICATION.md).
+
 - `shared` depends only on Zod and Decimal. No DOM, React, AsyncStorage, filesystem or Express objects. Its pure ledger replays chronological transactions, capitalizes buy fees, deducts sell fees, preserves closed-position realized profit and refuses oversells/duplicate IDs. String inputs preserve eight-decimal precision; display conversion occurs after Decimal aggregation. Unknown valuations remain null.
 - `backend/src/market` is the retained modern provider/cache/service implementation. The provider hostname is fixed, symbols/intervals allowlisted, candle UTC boundaries validated, and publication/fetch times distinguished. Cache TTL, stale limit, request deduplication, cold-failure backoff, provider concurrency/rate cooldown and request budgets bound costs.
 - `backend/src/mobile` contains authenticated account, owned portfolio, settings, Mongo and notification services. Repository injection makes HTTP/service authorization and failure behavior testable without Mongo. Queries carry both owner and resource ID. Full-history validation and Mongo version predicates protect trade updates. Public routes do not read Mongo or send mail/push.

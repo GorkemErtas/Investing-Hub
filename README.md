@@ -58,6 +58,12 @@ Initial deployment checks confirmed healthy containers, HTTPS API access and a s
 
 See the [AWS EC2 deployment guide](docs/AWS_DEPLOYMENT.md) for setup and artifact transfer.
 
+The optional [Railway architecture](docs/RAILWAY.md) prepares an Nginx/Vite
+frontend, private Express backend and private Python ML service with an ML-only
+volume. It reuses the EC2 inference tooling and preserves local workflows.
+See [scope review and verification](docs/RAILWAY_SERVICES_VERIFICATION.md).
+Preparing this configuration does not deploy or replace the existing EC2 demo.
+
 ## Models and preserved features
 
 Local experimental selection minimizes development log loss for direction,
