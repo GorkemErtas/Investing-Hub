@@ -8,6 +8,7 @@ import {
   HistogramSeries,
   LineSeries,
   createChart,
+  type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { CandlestickChart, ChartNoAxesCombined } from 'lucide-react';
@@ -20,8 +21,18 @@ import {
 } from '@investing-hub/shared/contracts';
 import { useCandles } from '../lib/api';
 import { fibonacciLevels, movingAverage } from '@investing-hub/shared/analysis';
-import { money, utc, percent } from '../lib/format';
+import { money, turkeyTime, percent } from '../lib/format';
 import { Coin, ErrorState, Notice, Skeleton, Status } from './ui';
+
+function chartTimeDate(time: Time) {
+  return new Date(
+    typeof time === 'number'
+      ? time * 1000
+      : typeof time === 'string'
+        ? Date.parse(`${time}T00:00:00Z`)
+        : Date.UTC(time.year, time.month - 1, time.day),
+  );
+}
 
 function Canvas({
   data,
@@ -57,8 +68,29 @@ function Canvas({
         horzLines: { color: dark ? '#ffffff08' : '#162b4010' },
       },
       rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.23 } },
-      timeScale: { borderVisible: false, timeVisible: true, shiftVisibleRangeOnNewBar: false },
-      localization: { locale, priceFormatter: (price: number) => money(price) },
+      timeScale: {
+        borderVisible: false,
+        timeVisible: true,
+        shiftVisibleRangeOnNewBar: false,
+        tickMarkFormatter: (time: Time) =>
+          new Intl.DateTimeFormat(locale, {
+            timeZone: 'Europe/Istanbul',
+            day: '2-digit',
+            month: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+          }).format(chartTimeDate(time)),
+      },
+      localization: {
+        locale,
+        priceFormatter: (price: number) => money(price),
+        timeFormatter: (time: Time) =>
+          new Intl.DateTimeFormat(locale, {
+            timeZone: 'Europe/Istanbul',
+            dateStyle: 'short',
+            timeStyle: 'short',
+          }).format(chartTimeDate(time)),
+      },
     });
     const time = (c: Candle) => Math.floor(c.openTime / 1000) as UTCTimestamp;
     const series =
@@ -171,7 +203,7 @@ function Canvas({
       <div className="ohlc" aria-live="off">
         {candle && (
           <>
-            <span>{utc(candle.openTime)}</span>
+            <span>{turkeyTime(candle.openTime)}</span>
             <span>
               {i18n.t('priceChart.o')}
               <b>{money(candle.open)}</b>
@@ -341,7 +373,7 @@ export function PriceChart({
             <tbody>
               {query.data.data.slice(-10).map((c) => (
                 <tr key={c.openTime}>
-                  <td>{utc(c.openTime)}</td>
+                  <td>{turkeyTime(c.openTime)}</td>
                   <td>{money(c.open)}</td>
                   <td>{money(c.high)}</td>
                   <td>{money(c.low)}</td>

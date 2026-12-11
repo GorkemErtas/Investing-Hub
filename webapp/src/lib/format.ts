@@ -1,9 +1,15 @@
 import { i18n } from './i18n';
-import { localeValue, formatDate, formatNumber } from '@investing-hub/shared/localization';
+import { localeValue, formatNumber } from '@investing-hub/shared/localization';
 export const number = (value: number | null | undefined, options: Intl.NumberFormatOptions = {}) =>
   formatNumber(value, localeValue(i18n.resolvedLanguage), options);
+const TURKEY_TIME_ZONE = 'Europe/Istanbul';
 export const date = (value: string | number | Date) =>
-  formatDate(value, localeValue(i18n.resolvedLanguage), true);
+  new Intl.DateTimeFormat(localeValue(i18n.resolvedLanguage), {
+    timeZone: TURKEY_TIME_ZONE,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(new Date(value));
 export const money = (value: number | null | undefined, compact = false) =>
   value == null
     ? '—'
@@ -19,5 +25,9 @@ export const percent = (value: number) =>
     maximumFractionDigits: 2,
     signDisplay: value > 0 ? 'always' : 'auto',
   });
-export const utc = (value: string | number) =>
-  `${formatDate(value, localeValue(i18n.resolvedLanguage))} UTC`;
+export const turkeyTime = (value: string | number) =>
+  `${new Intl.DateTimeFormat(localeValue(i18n.resolvedLanguage), {
+    timeZone: TURKEY_TIME_ZONE,
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(value))} TRT`;
