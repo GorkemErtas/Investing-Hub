@@ -80,6 +80,7 @@ export const commonEn = {
   },
   chart: {
     interval: {
+      "1m": "1m",
       "15m": "15m",
       "1h": "1h",
       "4h": "4h",
@@ -176,6 +177,7 @@ export const commonTr: typeof commonEn = {
   },
   chart: {
     interval: {
+      "1m": "1 dk.",
       "15m": "15 dk.",
       "1h": "1 sa.",
       "4h": "4 sa.",

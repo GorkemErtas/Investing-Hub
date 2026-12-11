@@ -67,6 +67,7 @@ export function parseCandles(
       throw new Error("Invalid candle ordering");
     if (interval) {
       const duration = {
+        "1m": 60000,
         "15m": 900000,
         "1h": 3600000,
         "4h": 14400000,

@@ -48,7 +48,15 @@ export const assets = [
 ] as const;
 export const symbolSchema = z.enum(assets.map((asset) => asset.symbol));
 export type Symbol = z.infer<typeof symbolSchema>;
-export const intervalSchema = z.enum(["15m", "1h", "4h", "1d", "1w", "1M"]);
+export const intervalSchema = z.enum([
+  "1m",
+  "15m",
+  "1h",
+  "4h",
+  "1d",
+  "1w",
+  "1M",
+]);
 export type Interval = z.infer<typeof intervalSchema>;
 export const candleSchema = z
   .object({
