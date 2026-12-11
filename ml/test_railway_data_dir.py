@@ -18,6 +18,13 @@ INVALID = ['', '/data', '/', '/tmp/ml', '/data-other/ml', 'data/ml',
            '/data/a\x00b', '/data/'+'a'*256, '/data/'+'a/'*600+'ml']
 
 
+def metadata(path):
+    # Reading/scanning may update atime on Linux; assert data/permission metadata.
+    info = path.stat()
+    return (info.st_mode, info.st_uid, info.st_gid, info.st_size,
+            info.st_mtime_ns, info.st_ctime_ns, info.st_nlink, info.st_ino)
+
+
 class DataDirConfigTests(unittest.TestCase):
     def test_default_and_custom_path_syntax(self):
         self.assertEqual(data_dir.DEFAULT_DATA_DIR, '/data/ml')
@@ -95,7 +102,7 @@ class DataDirFilesystemTests(unittest.TestCase):
             sibling.mkdir(mode=0o700)
             marker = sibling/'marker'
             marker.write_bytes(b'never touch this synthetic sibling')
-            before = sibling.stat(), marker.stat(), marker.read_bytes()
+            before = metadata(sibling), metadata(marker), marker.read_bytes()
             chosen = volume/'nested/custom'
             chosen.mkdir(parents=True, mode=0o700)
             artifact = chosen/'artifact'
@@ -111,7 +118,7 @@ class DataDirFilesystemTests(unittest.TestCase):
                 fchown.assert_called_once()
             self.assertEqual(stat.S_IMODE(chosen.stat().st_mode), 0o750)
             self.assertEqual((artifact.read_bytes(), artifact.stat().st_mtime_ns), payload)
-            self.assertEqual((sibling.stat(), marker.stat(), marker.read_bytes()), before)
+            self.assertEqual((metadata(sibling), metadata(marker), marker.read_bytes()), before)
             self.assertFalse((volume/'ml').exists())
 
     def test_symlink_components_and_volume_are_rejected_without_touching_targets(self):
@@ -119,13 +126,13 @@ class DataDirFilesystemTests(unittest.TestCase):
             outside = volume/'untouched'
             outside.mkdir(mode=0o700)
             (volume/'alias').symlink_to(outside, target_is_directory=True)
-            before = outside.stat()
+            before = metadata(outside)
             for value in ('/data/alias', '/data/alias/new-child'):
                 with self.subTest(value=value), self.assertRaises(OSError):
                     data_dir.initialize_data_dir(value, volume=volume)
             with self.assertRaises(OSError):
                 data_dir.initialize_data_dir('/data/ml', volume=volume/'alias')
-            self.assertEqual(outside.stat(), before)
+            self.assertEqual(metadata(outside), before)
             self.assertEqual(list(outside.iterdir()), [])
 
     def test_links_and_special_files_in_tree_fail_before_permission_changes(self):
@@ -145,7 +152,7 @@ class DataDirFilesystemTests(unittest.TestCase):
                     os.link(target, chosen/'link')
                 else:
                     os.mkfifo(chosen/'pipe')
-                before = chosen.stat(), outside.stat(), target.stat()
+                before = metadata(chosen), metadata(outside), metadata(target)
                 with patch.object(data_dir.os, 'chown') as chown, \
                      patch.object(data_dir.os, 'fchown') as fchown, \
                      patch.object(data_dir.os, 'fchmod') as fchmod:
@@ -154,7 +161,7 @@ class DataDirFilesystemTests(unittest.TestCase):
                     chown.assert_not_called()
                     fchown.assert_not_called()
                     fchmod.assert_not_called()
-                self.assertEqual((chosen.stat(), outside.stat(), target.stat()), before)
+                self.assertEqual((metadata(chosen), metadata(outside), metadata(target)), before)
 
     def test_file_components_and_non_root_startup(self):
         with temporary_directory() as volume:
