@@ -60,7 +60,7 @@ each group on its own service:
 
 - Frontend: `BACKEND_HOST=${{backend.RAILWAY_PRIVATE_DOMAIN}}`, `BACKEND_PORT=${{backend.PORT}}`.
 - Backend: `FORECAST_PROVIDER=http`, `ML_INTERNAL_URL=http://ml.railway.internal:8080`, `ML_TIMEOUT_MS=1500`, `BIND_HOST=::`, `TRUST_EDGE_PROXY=true`, `TRUST_RAILWAY_PROXY=false`, and exact frontend HTTPS origin(s) in `CORS_ORIGINS`. Leave `WEB_DIST_PATH` unset. No `/data` paths are configured or accessed in HTTP mode.
-- ML: generate a random **64-character hex token** privately as `ML_INTERNAL_TOKEN`; reference it on backend as `${{ml.ML_INTERNAL_TOKEN}}`. Tokens must contain 32?256 base64url/hex characters. Never give this token to frontend or Vite. Rotation requires updating both services together.
+- ML: generate a random **64-character hex token** privately as `ML_INTERNAL_TOKEN`; reference it on backend as `${{ml.ML_INTERNAL_TOKEN}}`. Tokens must contain 32-256 base64url/hex characters. Never give this token to frontend or Vite. Rotation requires updating both services together.
 - Initially set `ML_DAILY_ENABLED=false`, `ML_MINUTE_ENABLED=false`. After verification, enable both. Minute jobs always preserve price and independent direction/volatility outputs. They use `/data/ml/local/prices.json` and `objectives.json`; daily uses `/data/ml/lifecycle.sqlite3`.
 - `ML_INSTALL_TORCH=false` is a **build ARG**, not a runtime capability switch. Use `true` and rebuild only if the transferred bundle's `requiresTorch` is true for a selected daily LSTM. Minute LSTM/tree/linear inference already uses NumPy. No boosting training frameworks or research dependencies are installed.
 - Optional existing account, email and Firebase configuration stays on backend. No account database or other infrastructure is created; guest market and browser portfolio behavior requires none.
@@ -89,7 +89,7 @@ domains and secrets remain explicit operator settings. No plan was applied.
 filesystem default preserves local/EC2 behavior. Both transports feed the same
 shared Zod contracts and existing reader freshness checks. HTTP requests are
 coalesced per publication, have a 1.5s total header/body deadline (configurable
-100?5000ms), a 2 MiB response limit, no redirects, and a one-second failure
+100-5000ms), a 2 MiB response limit, no redirects, and a one-second failure
 backoff. Successful data is not reused after an ML failure. Missing/invalid,
 expired and unsupported monthly forecasts keep the existing HTTP-200 unavailable
 contracts with null numeric values. Market, health, capabilities and portfolio

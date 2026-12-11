@@ -1,4 +1,4 @@
-# Railway service split verification ? December 11, 2026
+# Railway service split verification - December 11, 2026
 
 Prepared on `feat/railway-three-services` from `feature/serverless-aws` at
 `3e59976`. That branch contains the current repository work; the PR targets it
@@ -42,7 +42,7 @@ selection and prospective objective confirmation gates. Tests use synthetic data
 [Workflow run 48745710157](https://github.com/GorkemErtas/Investing-Hub/actions/runs/48745710157)
 passed both contract and container jobs on commit `4b05d75`. All three Docker
 images built using the declared `RUNTIME_TARGET` ARGs. The smoke test exercised
-Nginx ? Express ? Python on a disposable network and ML-only volume. It passed
+Nginx -> Express -> Python on a disposable network and ML-only volume. It passed
 routing, auth, registry-tampering rejection after a successful read, ML outage,
 frontend security headers and 404s, no public backend/ML ports, no frontend/backend
 mounts, absent Torch, independent backend restart and graceful shutdown.
