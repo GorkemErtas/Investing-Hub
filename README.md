@@ -10,6 +10,10 @@ volatility** for 1m, 15m and 1h. Price projection is optional and experimental;
 1M remains disabled. Existing daily predictions and historical evidence are retained.
 All model outputs are experimental and may perform worse than a simple baseline.
 
+The market chart also supports [near-real-time 1m Binance candles](docs/MARKET_CHARTS.md),
+with a rolling 180-candle history and 15-second foreground refreshes. Candle intervals
+and ML forecast horizons are separate settings.
+
 ## Portfolio presentation
 
 **Investing Hub** is a local-first, full-stack cryptocurrency research and simulated-portfolio application with React web, React Native/Expo mobile, a Node.js/Express API, and optional MongoDB accounts. Its experimental Python ML pipeline uses historical minute-level market data to forecast **direction probabilities**, **future realized volatility**, and optional **price projections** for eight assets across 1m, 15m and 1h horizons.
