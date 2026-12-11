@@ -9,36 +9,34 @@ import { AppError } from "./errors.js";
 import { errorHandler } from "./errorHandler.js";
 import { mountWebApp } from "./web.js";
 import { createMarketService, type MarketService } from "./market/service.js";
-import {
-  createPredictionReader,
-  type PredictionReader,
-} from "./predictions/service.js";
+import type { PredictionReader } from "./predictions/service.js";
+import { createForecastProvider } from "./predictions/provider.js";
 import { createMobileRouter, type MobileModule } from "./mobile/routes.js";
 import { limiterIdentity } from "./limiterIdentity.js";
 import type { PortfolioSnapshots } from "@investing-hub/shared/snapshots";
 import { forecastHorizonSchema } from "@investing-hub/shared/forecasts";
-import {
-  createForecastReader,
-  type ForecastReader,
-} from "./predictions/forecasts.js";
-import {
-  createObjectiveReader,
-  type ObjectiveReader,
-} from "./predictions/objectives.js";
+import type { ForecastReader } from "./predictions/forecasts.js";
+import type { ObjectiveReader } from "./predictions/objectives.js";
 
 export function createApp(
   config: Config,
   market: MarketService = createMarketService(config),
   mobile?: MobileModule,
-  predictions: PredictionReader = createPredictionReader(config),
-  forecasts: ForecastReader = createForecastReader(config),
-  objectives: ObjectiveReader = createObjectiveReader(config),
+  predictions?: PredictionReader,
+  forecasts?: ForecastReader,
+  objectives?: ObjectiveReader,
   runtime: {
     rateLimitStore?: Store;
     ready?: () => Promise<boolean>;
     snapshots?: () => Promise<PortfolioSnapshots>;
   } = {},
 ) {
+  if (!predictions || !forecasts || !objectives) {
+    const provider = createForecastProvider(config);
+    predictions ??= provider.predictions;
+    forecasts ??= provider.forecasts;
+    objectives ??= provider.objectives;
+  }
   const app = express();
   app.disable("x-powered-by");
   // Keep Express trust-proxy disabled. The configured edge overwrites X-Real-IP;
