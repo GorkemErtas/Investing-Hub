@@ -4,7 +4,7 @@ import { FlaskConical } from 'lucide-react';
 import { assets, type Market, type Symbol } from '@investing-hub/shared/contracts';
 import { forecastHorizonSchema, type ForecastHorizon } from '@investing-hub/shared/forecasts';
 import { useForecast, useObjectiveForecast } from '../lib/api';
-import { money, percent, utc } from '../lib/format';
+import { money, percent, turkeyTime } from '../lib/format';
 import { ErrorState, Skeleton } from './ui';
 
 function PriceProjection({
@@ -43,10 +43,10 @@ function PriceProjection({
             {t('forecast.expectedChange')} {percent(Math.expm1(f.predictedLogReturn!) * 100)}
           </p>
           <p className="forecast-note">
-            {t('forecast.target')} <time dateTime={f.targetTime!}>{utc(f.targetTime!)}</time>
+            {t('forecast.target')} <time dateTime={f.targetTime!}>{turkeyTime(f.targetTime!)}</time>
           </p>
           <p className="forecast-note">
-            {t('forecast.generated')} {utc(f.generatedAt)}
+            {t('forecast.generated')} {turkeyTime(f.generatedAt)}
           </p>
           <p className="forecast-note">
             {t('objectiveForecast.model')}: {f.algorithm}
@@ -258,24 +258,24 @@ export function ForecastPanel({ symbol, market }: { symbol: Symbol; market?: Mar
                 <div>
                   <dt>{t('forecast.target')}</dt>
                   <dd>
-                    <time dateTime={f.targetTime!}>{utc(f.targetTime!)}</time>
+                    <time dateTime={f.targetTime!}>{turkeyTime(f.targetTime!)}</time>
                   </dd>
                 </div>
                 <div>
                   <dt>{t('forecast.generated')}</dt>
-                  <dd>{utc(selected!.generatedAt!)}</dd>
+                  <dd>{turkeyTime(selected!.generatedAt!)}</dd>
                 </div>
                 <div>
                   <dt>{t('forecast.input')}</dt>
-                  <dd>{utc(f.sourceCandleTime!)}</dd>
+                  <dd>{turkeyTime(f.sourceCandleTime!)}</dd>
                 </div>
                 <div>
                   <dt>{t('forecast.marketFetched')}</dt>
-                  <dd>{utc(f.marketUpdatedAt!)}</dd>
+                  <dd>{turkeyTime(f.marketUpdatedAt!)}</dd>
                 </div>
                 <div>
                   <dt>{t('objectiveForecast.expires')}</dt>
-                  <dd>{utc(f.expiresAt!)}</dd>
+                  <dd>{turkeyTime(f.expiresAt!)}</dd>
                 </div>
               </dl>
             </>
@@ -385,7 +385,7 @@ export function ForecastPanel({ symbol, market }: { symbol: Symbol; market?: Mar
                 <div>
                   <dt>{t('objectiveForecast.evaluationPeriod')}</dt>
                   <dd>
-                    {utc(evaluation.evaluationStart)} – {utc(evaluation.evaluationEnd)}
+                    {turkeyTime(evaluation.evaluationStart)} – {turkeyTime(evaluation.evaluationEnd)}
                   </dd>
                 </div>
               )}
